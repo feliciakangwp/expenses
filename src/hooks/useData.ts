@@ -330,9 +330,12 @@ export function useData() {
       addRecurringExpense(rec)
       if (isDemoMode) return
       const { error } = await supabase.from('recurring_expenses').insert([toRecurringRow(rec)] as any)
-      if (error) console.error('saveRecurring:', error)
+      if (error) {
+        removeRecurringExpense(rec.id) // roll back optimistic update
+        throw error
+      }
     },
-    [isDemoMode, addRecurringExpense]
+    [isDemoMode, addRecurringExpense, removeRecurringExpense]
   )
 
   const editRecurring = useCallback(
