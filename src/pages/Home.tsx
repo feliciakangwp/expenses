@@ -29,7 +29,7 @@ function advanceDate(date: string, freq: 'weekly' | 'biweekly' | 'monthly' | 'qu
 const FREQ_LABELS: Record<string, string> = { weekly: 'Weekly', biweekly: 'Bi-weekly', monthly: 'Monthly', quarterly: 'Quarterly', annual: 'Annually' }
 
 function RecurringWidget() {
-  const { recurringExpenses, categories } = useAppStore()
+  const { recurringExpenses, categories, transactions } = useAppStore()
   const { saveTransaction, editRecurring, deleteRecurring } = useData()
   const { toast } = useToast()
   const [open, setOpen] = useState(true)
@@ -95,7 +95,23 @@ function RecurringWidget() {
   const active = recurringExpenses.filter((r) => r.is_active)
   const inactive = recurringExpenses.filter((r) => !r.is_active)
 
-  if (recurringExpenses.length === 0) return null
+  // Recurring transactions that have no matching schedule entry
+  const scheduledIds = useMemo(() => new Set(recurringExpenses.map((r) => r.id)), [recurringExpenses])
+  const unlinked = useMemo(() => {
+    const seen = new Set<string>()
+    const result: (typeof transactions)[0][] = []
+    for (const tx of transactions) {
+      if (!tx.is_recurring) continue
+      if (tx.recurring_expense_id && scheduledIds.has(tx.recurring_expense_id)) continue
+      const key = tx.recurring_expense_id ?? `${tx.category_id}:${tx.description ?? ''}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push(tx)
+    }
+    return result
+  }, [transactions, scheduledIds])
+
+  if (recurringExpenses.length === 0 && unlinked.length === 0) return null
 
   const fmtNextDate = (d: string) => {
     if (d <= today) return 'Overdue'
@@ -140,7 +156,7 @@ function RecurringWidget() {
         >
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Recurring</span>
-            <span className="text-xs text-gray-400">{active.length} active{inactive.length > 0 ? ` · ${inactive.length} ended` : ''}</span>
+            <span className="text-xs text-gray-400">{active.length + unlinked.length} active{inactive.length > 0 ? ` · ${inactive.length} ended` : ''}</span>
           </div>
           {open ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
         </button>
@@ -183,6 +199,23 @@ function RecurringWidget() {
                 </div>
               )
             })}
+            {unlinked.length > 0 && (
+              <div className="px-4 py-2 border-t border-gray-100 dark:border-gray-800">
+                <p className="text-xs font-medium text-amber-500 dark:text-amber-400 uppercase tracking-wide mb-2">No schedule set</p>
+                {unlinked.map((tx) => {
+                  const cat = categories.find((c) => c.id === tx.category_id)
+                  return (
+                    <div key={tx.id} className="flex items-center gap-3 py-2">
+                      {cat && <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />}
+                      <div className="flex-1 min-w-0">
+                        <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate block">{tx.description || cat?.name}</span>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">${(tx.amount / 100).toFixed(2)} · Recurring</p>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
             {inactive.length > 0 && (
               <div className="px-4 py-2">
                 <p className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wide mb-2">Inactive</p>
