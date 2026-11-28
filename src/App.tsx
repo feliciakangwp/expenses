@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAppStore } from '@/store/app'
 import { useAuth } from '@/hooks/useAuth'
+import { useAutoRecord } from '@/hooks/useAutoRecord'
 import { BottomNav, SideNav } from '@/components/layout/AppNav'
 import { ToastProvider } from '@/components/ui/Toast'
 import { Home } from '@/pages/Home'
@@ -26,6 +27,7 @@ const COLOR_PALETTES: Record<string, Record<string, string>> = {
 function AppContent() {
   const { user, isDemoMode, theme, accentColor } = useAppStore()
   useAuth()
+  useAutoRecord()
 
   useEffect(() => {
     const root = document.documentElement
