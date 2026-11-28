@@ -104,9 +104,7 @@ export function Budget() {
     return map
   }, [budgets, year, month])
 
-  // Auto-carry previous month's budgets to this month if none exist yet.
-  // Strips the previous month's Q/A bump and re-adds this month's Q/A so the
-  // carried amount reflects the correct base + Q/A for the new month.
+  // Auto-carry previous month's base budgets to this month if none exist yet.
   useEffect(() => {
     if (catBudgetMap.size > 0) return // already has budgets
     const prevM = month === 1 ? 12 : month - 1
@@ -116,70 +114,71 @@ export function Budget() {
     )
     if (prevBudgets.length === 0) return
     for (const b of prevBudgets) {
-      const prevQA = computeQAForCatMonth(b.category_id!, prevY, prevM)
-      const base = b.amount - prevQA  // remove last month's Q/A bump to get the base
-      const currQA = computeQAForCatMonth(b.category_id!, year, month)
-      saveCategoryBudget(year, month, b.category_id!, base + currQA)
+      saveCategoryBudget(year, month, b.category_id!, b.amount)
     }
   }, [year, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // IDs of recurring expenses already recorded as transactions this month (paid or upcoming)
-  const recordedRecurringIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const t of monthExpenses) {
-      if (t.recurring_expense_id) ids.add(t.recurring_expense_id)
-    }
-    return ids
-  }, [monthExpenses])
-
-  // Advance a YYYY-MM-DD date string forward by freqMonths calendar months
-  const advanceMonths = (date: string, freqMonths: number): string => {
+  // Advance a YYYY-MM-DD date string forward by n calendar months
+  const advanceMonths = (date: string, n: number): string => {
     const [y, mo, d] = date.split('-').map(Number)
-    let newM = mo + freqMonths
-    let newY = y
+    let newM = mo + n, newY = y
     while (newM > 12) { newM -= 12; newY++ }
     const maxDay = new Date(newY, newM, 0).getDate()
     return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
   }
 
-  // Compute total quarterly/annual recurring amount due for a category in a given month.
-  // Advances next_payment_date by the frequency until it reaches that month, so future
-  // occurrences are correctly detected even when next_payment_date is in a past quarter.
-  const computeQAForCatMonth = useCallback((catId: string, y: number, m: number): number => {
+  // Sum all recurring amounts for a category due in a given month (all frequencies).
+  // Weekly/biweekly: count every occurrence that falls within the month.
+  // Monthly/quarterly/annual: advance next_payment_date to find the occurrence, if any.
+  const computeRecurringForCatMonth = useCallback((catId: string, y: number, m: number): number => {
     const mStart = `${y}-${String(m).padStart(2, '0')}-01`
     const mEnd = `${y}-${String(m).padStart(2, '0')}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
     let total = 0
     for (const r of recurringExpenses) {
       if (!r.is_active || r.category_id !== catId) continue
-      if (r.frequency !== 'quarterly' && r.frequency !== 'annual') continue
-      const freqMonths = r.frequency === 'quarterly' ? 3 : 12
-      let d = r.next_payment_date
-      while (d < mStart) d = advanceMonths(d, freqMonths)
-      if (d <= mEnd) total += r.amount
+      if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
+        const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
+        let d = new Date(r.next_payment_date + 'T00:00:00')
+        const start = new Date(mStart + 'T00:00:00')
+        const end = new Date(mEnd + 'T23:59:59')
+        while (d < start) d = new Date(d.getTime() + freqMs)
+        while (d <= end) { total += r.amount; d = new Date(d.getTime() + freqMs) }
+      } else {
+        const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
+        let d = r.next_payment_date
+        while (d < mStart) d = advanceMonths(d, freqM)
+        if (d <= mEnd) total += r.amount
+      }
     }
     return total
   }, [recurringExpenses])
 
-  // Only quarterly/annual recurring due this month get added to the budget.
-  // Weekly/biweekly/monthly recurrings are already factored into the base budget.
-  // Uses date-advancement so future occurrences are found even if next_payment_date
-  // is still pointing at an earlier quarter/year.
+  // All active recurring amounts due in the viewed month, grouped by category.
+  // Includes every frequency: weekly and biweekly (summed across all occurrences in the month),
+  // plus monthly, quarterly and annual (one occurrence each if due this month).
+  // This is the system-auto portion that gets added on top of any manually set base budget.
   const recurringDueByCat = useMemo(() => {
     const map = new Map<string, number>()
     for (const r of recurringExpenses) {
       if (!r.is_active) continue
-      if (r.frequency !== 'quarterly' && r.frequency !== 'annual') continue
-      if (recordedRecurringIds.has(r.id)) continue // already shows as upcoming transaction
-      const freqMonths = r.frequency === 'quarterly' ? 3 : 12
-      // Advance next_payment_date to the first occurrence that reaches or passes monthStart
-      let d = r.next_payment_date
-      while (d < monthStart) d = advanceMonths(d, freqMonths)
-      if (d <= monthEnd) {
-        map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
+      if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
+        const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
+        let d = new Date(r.next_payment_date + 'T00:00:00')
+        const start = new Date(monthStart + 'T00:00:00')
+        const end = new Date(monthEnd + 'T23:59:59')
+        while (d < start) d = new Date(d.getTime() + freqMs)
+        let count = 0
+        while (d <= end) { count++; d = new Date(d.getTime() + freqMs) }
+        if (count > 0) map.set(r.category_id, (map.get(r.category_id) ?? 0) + count * r.amount)
+      } else {
+        const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
+        let d = r.next_payment_date
+        while (d < monthStart) d = advanceMonths(d, freqM)
+        if (d <= monthEnd) map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
       }
     }
     return map
-  }, [recurringExpenses, monthStart, monthEnd, recordedRecurringIds])
+  }, [recurringExpenses, monthStart, monthEnd])
 
   // Categories to display: has a budget OR has spending OR has a recurring due this month
   const displayCategories = useMemo(() => {
@@ -237,41 +236,23 @@ export function Budget() {
     if (amount <= 0) { setEditingCat(null); setEditValue(''); return }
 
     const oldAmount = catBudgetMap.get(catId) ?? null
-    // The amount saved for the current month is what the user typed (the base for this month).
-    // For cascade, derive the base by removing this month's Q/A — that way each future month
-    // gets base + its own Q/A, not the current month's Q/A.
-    const currentQA = computeQAForCatMonth(catId, year, month)
-    const newBase = amount - currentQA  // may be 0 if no Q/A due this month
-    // Derive old base the same way (handles both pre-change base-only and post-change base+Q/A)
-    const oldBase = oldAmount !== null ? oldAmount - currentQA : null
-
     await saveCategoryBudget(year, month, catId, amount)
 
-    // Cascade forward: for each future month store base + Q/A due in that month.
-    // Stop when we hit a month the user has manually customised.
+    // Cascade: propagate base amount to future months that haven't been manually customised.
+    // Recurring is added on top at display time, so only the base carries forward.
     let y = year, m = month
     for (let i = 0; i < 12; i++) {
       m += 1
       if (m > 12) { m = 1; y += 1 }
-      const qa = computeQAForCatMonth(catId, y, m)
-      const newStored = newBase + qa
       const future = budgets.find(
         (b) => b.category_id === catId && b.period === 'monthly' && b.year === y && b.month === m
       )
       if (future === undefined) {
-        await saveCategoryBudget(y, m, catId, newStored)
+        await saveCategoryBudget(y, m, catId, amount)
+      } else if (future.amount === (oldAmount ?? -1)) {
+        await saveCategoryBudget(y, m, catId, amount)
       } else {
-        // Auto-carried if stored amount matches either the old base (pre-change, base-only stored)
-        // or the old base + Q/A for that month (post-change, effective stored).
-        const oldBaseForMonth = oldBase !== null ? oldBase + qa : null
-        const isAutoCarried =
-          future.amount === (oldBase ?? -1) ||           // pre-change: base only
-          future.amount === (oldBaseForMonth ?? -1)      // post-change: base + Q/A
-        if (isAutoCarried) {
-          await saveCategoryBudget(y, m, catId, newStored)
-        } else {
-          break
-        }
+        break
       }
     }
 
