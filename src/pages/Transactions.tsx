@@ -841,15 +841,25 @@ function InvestmentsTab() {
           {walletEntries.slice(0, 8).map((e) => {
             const isAuto = e.notes?.startsWith('inv:')
             const isOutflow = e.is_fixed === false
+            // Show delete for manual entries, and also for auto entries whose position
+            // was already deleted (orphaned — the linked investment no longer exists)
+            const linkedInvId = e.notes?.match(/^inv:([^:]+):/)?.[1]
+            const isOrphaned = isAuto && linkedInvId ? !investments.find((i) => i.id === linkedInvId) : false
+            const canDelete = !isAuto || isOrphaned
             return (
               <div key={e.id} className="flex items-center gap-3 px-4 py-2.5">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{e.description || 'Investment deposit'}</p>
                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <p className="text-xs text-gray-400">{e.transaction_date.slice(0, 10)}</p>
-                    {isAuto && (
+                    {isAuto && !isOrphaned && (
                       <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/20 px-1.5 py-0.5 rounded-full">
                         Auto
+                      </span>
+                    )}
+                    {isOrphaned && (
+                      <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 rounded-full">
+                        Orphaned
                       </span>
                     )}
                     {!isAuto && e.is_needs && (
@@ -863,7 +873,7 @@ function InvestmentsTab() {
                   <p className={`text-sm font-semibold ${isOutflow ? 'text-red-500' : 'text-emerald-600'}`}>
                     {isOutflow ? '-' : '+'}${(e.amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
-                  {!isAuto && (
+                  {canDelete && (
                     <button
                       onClick={() => setWalletDeleteId(e.id)}
                       className="p-1 rounded-lg text-gray-300 dark:text-gray-600 hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
