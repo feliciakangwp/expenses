@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-primary-50: #f5f3ff;
   --color-primary-100: #ede9fe;
@@ -25,6 +27,13 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Prevent iOS Safari from zooming on input focus (requires font-size >= 16px) */
+  @media (max-width: 768px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+  }
+
   body {
     @apply antialiased bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-50;
     font-family: var(--font-sans);
@@ -39,7 +48,15 @@
   }
 }
 
+@keyframes slide-down {
+  from { transform: translateY(-100%); opacity: 0; }
+  to   { transform: translateY(0);     opacity: 1; }
+}
+
 @layer utilities {
+  .animate-slide-down {
+    animation: slide-down 0.25s ease-out;
+  }
   .safe-area-inset-bottom {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }

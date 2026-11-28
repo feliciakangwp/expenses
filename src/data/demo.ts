@@ -1,6 +1,6 @@
 import type { Transaction, Category, PaymentMethod, Budget } from '@/types'
 import { DEFAULT_CATEGORIES } from './categories'
-import { subDays, startOfMonth, format } from 'date-fns'
+import { subDays, format } from 'date-fns'
 
 // Generate stable demo IDs
 const makeId = (n: number) => `demo-${n.toString().padStart(8, '0')}`
@@ -14,41 +14,7 @@ export const DEMO_CATEGORIES: Category[] = DEFAULT_CATEGORIES.map((c, i) => ({
   updated_at: new Date().toISOString(),
 }))
 
-export const DEMO_PAYMENT_METHODS: PaymentMethod[] = [
-  {
-    id: makeId(200),
-    user_id: 'demo-user',
-    name: 'DBS Visa',
-    icon: 'credit-card',
-    sort_order: 1,
-    is_default: true,
-    is_archived: false,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: makeId(201),
-    user_id: 'demo-user',
-    name: 'Cash',
-    icon: 'banknotes',
-    sort_order: 2,
-    is_default: false,
-    is_archived: false,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: makeId(202),
-    user_id: 'demo-user',
-    name: 'PayNow',
-    icon: 'smartphone',
-    sort_order: 3,
-    is_default: false,
-    is_archived: false,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-]
+export const DEMO_PAYMENT_METHODS: PaymentMethod[] = []
 
 function getCatId(name: string): string {
   const cat = DEMO_CATEGORIES.find((c) => c.name === name)
@@ -72,7 +38,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Lunch at hawker centre',
     merchant: 'Maxwell Food Centre',
-    payment_method_id: makeId(201),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
@@ -95,7 +61,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'MRT to work',
     merchant: null,
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
@@ -118,7 +84,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Kopi and kaya toast',
     merchant: 'Ya Kun Kaya Toast',
-    payment_method_id: makeId(201),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
@@ -142,7 +108,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Claude Pro',
     merchant: 'Anthropic',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: false,
     is_fixed: true,
     is_recurring: true,
@@ -165,7 +131,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Dinner with family',
     merchant: 'Crystal Jade',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
@@ -188,7 +154,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Grab home',
     merchant: 'Grab',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
@@ -212,7 +178,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Gym membership',
     merchant: 'Anytime Fitness',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: true,
     is_recurring: true,
@@ -235,7 +201,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Starbucks',
     merchant: 'Starbucks',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: false,
     is_fixed: false,
     is_recurring: false,
@@ -259,7 +225,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Running shoes',
     merchant: 'Nike',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: false,
     is_fixed: false,
     is_recurring: false,
@@ -282,7 +248,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Groceries',
     merchant: 'Cold Storage',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
@@ -306,7 +272,7 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'Movie tickets',
     merchant: 'Shaw Theatres',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: false,
     is_fixed: false,
     is_recurring: false,
@@ -330,37 +296,13 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
     exchange_rate: null,
     description: 'GP visit',
     merchant: 'Raffles Medical',
-    payment_method_id: makeId(200),
+    payment_method_id: null,
     is_needs: true,
     is_fixed: false,
     is_recurring: false,
     recurring_expense_id: null,
     notes: null,
     transaction_date: format(subDays(today, 10), "yyyy-MM-dd'T'10:30:00"),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  // Income
-  {
-    id: makeId(320),
-    user_id: 'demo-user',
-    type: 'income',
-    category_id: getCatId('Salary'),
-    subcategory_id: null,
-    amount: 700000,
-    currency: 'SGD',
-    original_amount: null,
-    original_currency: null,
-    exchange_rate: null,
-    description: 'Monthly salary',
-    merchant: null,
-    payment_method_id: null,
-    is_needs: null,
-    is_fixed: null,
-    is_recurring: true,
-    recurring_expense_id: null,
-    notes: null,
-    transaction_date: format(startOfMonth(today), "yyyy-MM-dd'T'09:00:00"),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
@@ -375,16 +317,4 @@ export function enrichDemoTransactions(transactions: Transaction[]): Transaction
   }))
 }
 
-export const DEMO_BUDGETS: Budget[] = [
-  {
-    id: makeId(400),
-    user_id: 'demo-user',
-    category_id: null,
-    amount: 300000,
-    period: 'monthly',
-    year: today.getFullYear(),
-    month: today.getMonth() + 1,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-]
+export const DEMO_BUDGETS: Budget[] = []

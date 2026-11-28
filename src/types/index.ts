@@ -6,7 +6,7 @@ export type TransactionType =
   | 'transfer'
   | 'refund'
 
-export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'annual'
+export type Frequency = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'
 
 export interface Profile {
   id: string
@@ -121,6 +121,7 @@ export interface RecurringExpense {
   payment_method_id: string | null
   frequency: Frequency
   next_payment_date: string
+  end_date: string | null
   is_active: boolean
   auto_record: boolean
   notes: string | null
@@ -128,6 +129,24 @@ export interface RecurringExpense {
   updated_at: string
   category?: Category
   payment_method?: PaymentMethod
+}
+
+export interface Investment {
+  id: string
+  user_id: string
+  ticker: string
+  quantity: number          // shares (stock) or contracts (options)
+  buy_price: number         // cost per share (stock) or premium received per contract (options)
+  sell_price: number | null // sell price (stock) or buyback cost per contract (options)
+  buy_date: string          // trade entry date  yyyy-MM-dd
+  // Options-specific fields (null for stocks)
+  investment_type: 'stock' | 'options'
+  option_type: 'call' | 'put' | null
+  strike_price: number | null
+  expiry_date: string | null
+  is_expired: boolean        // true = option expired worthless (full premium kept)
+  created_at: string
+  updated_at: string
 }
 
 export interface DashboardStats {

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronDown, ChevronUp, Check, CreditCard, Calendar, Tag, MessageSquare, Store } from 'lucide-react'
+import { ChevronDown, ChevronUp, Check, CreditCard, Calendar, MessageSquare, Plus } from 'lucide-react'
 import type { Category, PaymentMethod, Subcategory } from '@/types'
-import { NumericKeypad } from './NumericKeypad'
+
 import { CategoryPicker } from './CategoryPicker'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -20,11 +20,13 @@ interface QuickExpenseEntryProps {
     subcategoryId: string | null
     amount: number
     paymentMethodId: string | null
+    fromSavings: boolean
     description: string
-    merchant: string
     transactionDate: string
-    notes: string
     isNeeds: boolean | null
+    isRecurring: boolean
+    recurringFrequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'
+    recurringEndDate: string | null
   }) => Promise<void>
 }
 
@@ -41,10 +43,12 @@ export function QuickExpenseEntry({
   const [paymentMethodId, setPaymentMethodId] = useState<string | null>(defaultPaymentMethodId ?? null)
   const [subcategoryId, setSubcategoryId] = useState<string | null>(null)
   const [description, setDescription] = useState('')
-  const [merchant, setMerchant] = useState('')
   const [transactionDate, setTransactionDate] = useState(format(new Date(), "yyyy-MM-dd"))
-  const [notes, setNotes] = useState('')
-  const [showMore, setShowMore] = useState(false)
+  const [isRecurring, setIsRecurring] = useState(false)
+  const [recurringFreq, setRecurringFreq] = useState<'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'>('monthly')
+  const [recurringEndDate, setRecurringEndDate] = useState<string>('')
+  const [showMore, setShowMore] = useState(true)
+  const [fromSavings, setFromSavings] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
@@ -59,23 +63,26 @@ export function QuickExpenseEntry({
         category: selectedCategory,
         subcategoryId,
         amount: cents,
-        paymentMethodId,
+        paymentMethodId: fromSavings ? null : paymentMethodId,
+        fromSavings,
         description,
-        merchant,
         transactionDate: `${transactionDate}T${format(new Date(), 'HH:mm:ss')}`,
-        notes,
         isNeeds: selectedCategory.is_needs,
+        isRecurring,
+        recurringFrequency: recurringFreq,
+        recurringEndDate: recurringEndDate || null,
       })
       setSaved(true)
       setTimeout(() => {
         setSaved(false)
         setAmount('0')
         setDescription('')
-        setMerchant('')
-        setNotes('')
         setSubcategoryId(null)
         setTransactionDate(format(new Date(), "yyyy-MM-dd"))
-        setShowMore(false)
+        setIsRecurring(false)
+        setRecurringEndDate('')
+        setFromSavings(false)
+        setShowMore(true)
       }, 1200)
     } finally {
       setSaving(false)
@@ -83,6 +90,7 @@ export function QuickExpenseEntry({
   }
 
   const catSubcats = selectedCategory ? (subcategories[selectedCategory.id] ?? []) : []
+  const visiblePaymentMethods = paymentMethods.filter((p) => !p.is_archived)
 
   return (
     <div className="flex flex-col gap-4">
@@ -102,31 +110,75 @@ export function QuickExpenseEntry({
         />
       </div>
 
-      {/* Amount Display */}
-      <div className="px-5 text-center">
-        <div
-          className={cn(
-            'text-5xl font-bold tracking-tight transition-colors',
-            cents === 0
-              ? 'text-gray-300 dark:text-gray-700'
-              : 'text-gray-900 dark:text-gray-50'
-          )}
-        >
-          <span className="text-2xl font-semibold text-gray-400 mr-1">$</span>
-          {amount === '0' ? '0.00' : amount}
+      {/* Amount Input — native keyboard on all devices */}
+      <div className="px-5">
+        <div className="relative">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-gray-400">$</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={amount === '0' ? '' : amount}
+            onChange={(e) => setAmount(e.target.value || '0')}
+            onKeyDown={(e) => e.key === 'Enter' && handleSave()}
+            placeholder="0.00"
+            className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-10 pr-4 py-4 md:py-3 text-3xl font-bold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none focus:ring-2 focus:ring-primary-500/50"
+          />
         </div>
+        <p className="text-xs text-gray-400 text-center mt-1.5">
+          <span className="md:hidden">Tap above to enter amount</span>
+          <span className="hidden md:inline">Type amount · Press <kbd className="rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] font-mono">↵</kbd> to save</span>
+        </p>
       </div>
 
-      {/* Keypad */}
-      <NumericKeypad value={amount} onChange={setAmount} />
+      {/* Payment Method — always visible */}
+      <div className="px-5">
+        <label className="mb-2 flex items-center gap-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+          <CreditCard size={12} />
+          Payment method
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {visiblePaymentMethods.map((pm) => (
+            <button
+              key={pm.id}
+              onClick={() => { setPaymentMethodId(pm.id === paymentMethodId ? null : pm.id); setFromSavings(false) }}
+              className={cn(
+                'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
+                !fromSavings && paymentMethodId === pm.id
+                  ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+              )}
+            >
+              {pm.name}
+            </button>
+          ))}
+          {/* SAVINGS virtual payment method */}
+          <button
+            onClick={() => { setFromSavings(!fromSavings); setPaymentMethodId(null) }}
+            className={cn(
+              'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
+              fromSavings
+                ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-400/50'
+                : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+            )}
+          >
+            💰 Savings
+          </button>
+          {visiblePaymentMethods.length === 0 && (
+            <p className="text-xs text-gray-400 dark:text-gray-500 py-1">No cards added — add one in Settings</p>
+          )}
+        </div>
+        {fromSavings && (
+          <p className="mt-1.5 text-xs text-emerald-600 dark:text-emerald-400">This will be recorded as a savings drawdown</p>
+        )}
+      </div>
 
       {/* More Details Toggle */}
       <div className="px-5">
         <button
           onClick={() => setShowMore(!showMore)}
-          className="flex w-full items-center justify-between py-2 text-sm font-medium text-gray-500 dark:text-gray-400"
+          className="md:hidden flex w-full items-center justify-between py-2 text-sm font-medium text-gray-500 dark:text-gray-400"
         >
-          <span>More details</span>
+          <span>{showMore ? 'Less details' : 'More details'}</span>
           {showMore ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </button>
 
@@ -140,31 +192,6 @@ export function QuickExpenseEntry({
               className="overflow-hidden"
             >
               <div className="flex flex-col gap-3 pb-2">
-                {/* Subcategory */}
-                {catSubcats.length > 0 && (
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
-                      Subcategory
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      {catSubcats.map((sc) => (
-                        <button
-                          key={sc.id}
-                          onClick={() => setSubcategoryId(sc.id === subcategoryId ? null : sc.id)}
-                          className={cn(
-                            'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
-                            subcategoryId === sc.id
-                              ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
-                              : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
-                          )}
-                        >
-                          {sc.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 {/* Description */}
                 <div className="relative">
                   <MessageSquare size={15} className="absolute left-3 top-3 text-gray-400" />
@@ -174,41 +201,6 @@ export function QuickExpenseEntry({
                     placeholder="Description"
                     className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-9 pr-3 py-2.5 text-sm text-gray-900 dark:text-gray-50 placeholder-gray-400 outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
-                </div>
-
-                {/* Merchant */}
-                <div className="relative">
-                  <Store size={15} className="absolute left-3 top-3 text-gray-400" />
-                  <input
-                    value={merchant}
-                    onChange={(e) => setMerchant(e.target.value)}
-                    placeholder="Merchant"
-                    className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-9 pr-3 py-2.5 text-sm text-gray-900 dark:text-gray-50 placeholder-gray-400 outline-none focus:ring-2 focus:ring-primary-500/50"
-                  />
-                </div>
-
-                {/* Payment Method */}
-                <div>
-                  <label className="mb-1 flex items-center gap-1 text-xs font-medium text-gray-500 dark:text-gray-400">
-                    <CreditCard size={12} />
-                    Payment method
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {paymentMethods.filter((p) => !p.is_archived).map((pm) => (
-                      <button
-                        key={pm.id}
-                        onClick={() => setPaymentMethodId(pm.id === paymentMethodId ? null : pm.id)}
-                        className={cn(
-                          'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
-                          paymentMethodId === pm.id
-                            ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
-                        )}
-                      >
-                        {pm.name}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 {/* Date */}
@@ -222,15 +214,43 @@ export function QuickExpenseEntry({
                   />
                 </div>
 
-                {/* Notes */}
-                <div className="relative">
-                  <Tag size={15} className="absolute left-3 top-3 text-gray-400" />
-                  <input
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Notes"
-                    className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-9 pr-3 py-2.5 text-sm text-gray-900 dark:text-gray-50 placeholder-gray-400 outline-none focus:ring-2 focus:ring-primary-500/50"
-                  />
+                {/* Recurring */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setIsRecurring(!isRecurring)}
+                    className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+                  >
+                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${isRecurring ? 'bg-primary-600 border-primary-600' : 'border-gray-300 dark:border-gray-600'}`}>
+                      {isRecurring && <Check size={10} className="text-white" />}
+                    </div>
+                    Recurring
+                  </button>
+                  {isRecurring && (
+                    <div className="mt-2 flex flex-col gap-2">
+                      <div className="flex gap-2 flex-wrap">
+                        {(['weekly', 'biweekly', 'monthly', 'quarterly', 'annual'] as const).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => setRecurringFreq(f)}
+                            className={`rounded-xl px-3 py-1.5 text-xs font-medium transition-all capitalize ${recurringFreq === f ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="relative">
+                        <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Ends on (optional)</label>
+                        <input
+                          type="date"
+                          value={recurringEndDate}
+                          onChange={(e) => setRecurringEndDate(e.target.value)}
+                          className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </motion.div>
