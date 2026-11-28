@@ -14,7 +14,7 @@ import { format } from 'date-fns'
 const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
 export function Budget() {
-  const { transactions, budgets, categories } = useAppStore()
+  const { transactions, budgets, categories, recurringExpenses } = useAppStore()
   const { saveCategoryBudget } = useData()
 
   const now = new Date()
@@ -79,26 +79,48 @@ export function Budget() {
     }
   }, [year, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Categories to display: has a budget OR has spending this month
+  // Active recurring expenses due in the viewed month, summed by category
+  const recurringDueByCat = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const r of recurringExpenses) {
+      if (!r.is_active) continue
+      if (r.next_payment_date >= monthStart && r.next_payment_date <= monthEnd) {
+        map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
+      }
+    }
+    return map
+  }, [recurringExpenses, monthStart, monthEnd])
+
+  // Categories to display: has a budget OR has spending OR has a recurring due this month
   const displayCategories = useMemo(() => {
-    const ids = new Set([...catBudgetMap.keys(), ...spendByCat.keys()])
+    const ids = new Set([...catBudgetMap.keys(), ...spendByCat.keys(), ...recurringDueByCat.keys()])
     return categories
-      .filter((c) => ids.has(c.id))
-      .map((c) => ({
-        ...c,
-        spent: spendByCat.get(c.id) ?? 0,
-        budgeted: catBudgetMap.get(c.id) ?? null,
-      }))
+      .filter((c) => ids.has(c.id) && c.transaction_type === 'expense')
+      .map((c) => {
+        const baseBudget = catBudgetMap.get(c.id) ?? null
+        const recurringDue = recurringDueByCat.get(c.id) ?? 0
+        // Effective budget = stored budget + any recurring due this month
+        const effectiveBudget = baseBudget !== null
+          ? baseBudget + recurringDue
+          : recurringDue > 0 ? recurringDue : null
+        return {
+          ...c,
+          spent: spendByCat.get(c.id) ?? 0,
+          budgeted: effectiveBudget,
+          baseBudget,
+          recurringDue,
+        }
+      })
       .sort((a, b) => {
         const aOver = a.budgeted !== null && a.spent > a.budgeted
         const bOver = b.budgeted !== null && b.spent > b.budgeted
         if (aOver !== bOver) return aOver ? -1 : 1
         return b.spent - a.spent
       })
-  }, [categories, catBudgetMap, spendByCat])
+  }, [categories, catBudgetMap, spendByCat, recurringDueByCat])
 
-  // Totals
-  const totalBudgeted = Array.from(catBudgetMap.values()).reduce((s, v) => s + v, 0)
+  // Totals — sum effective budgets across all display categories
+  const totalBudgeted = displayCategories.reduce((s, c) => s + (c.budgeted ?? 0), 0)
   const budgetedCatSpend = displayCategories
     .filter((c) => c.budgeted !== null)
     .reduce((s, c) => s + c.spent, 0)
@@ -392,19 +414,21 @@ export function Budget() {
                             </div>
                           ) : (
                             <button
-                              onClick={() => startEdit(cat.id, cat.budgeted)}
+                              onClick={() => startEdit(cat.id, cat.baseBudget)}
                               className={cn(
                                 'flex items-center gap-1 text-xs flex-shrink-0',
-                                cat.budgeted !== null
+                                cat.baseBudget !== null
                                   ? 'text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400'
                                   : 'text-primary-600 dark:text-primary-400 font-medium'
                               )}
                             >
-                              {cat.budgeted !== null ? (
+                              {cat.baseBudget !== null ? (
                                 <>
                                   <Pencil size={10} />
-                                  ${(cat.budgeted / 100).toFixed(0)}
+                                  ${(cat.baseBudget / 100).toFixed(0)}
                                 </>
+                              ) : cat.recurringDue > 0 ? (
+                                <span className="text-gray-400 text-[10px]">recurring only</span>
                               ) : (
                                 <>
                                   <Plus size={10} />
@@ -414,6 +438,14 @@ export function Budget() {
                             </button>
                           )}
                         </div>
+
+                        {/* Recurring addition badge */}
+                        {cat.recurringDue > 0 && (
+                          <p className="text-[10px] text-violet-500 dark:text-violet-400 mb-1">
+                            ↻ +${(cat.recurringDue / 100).toFixed(0)} recurring due this month
+                            {cat.baseBudget !== null && ` (base $${(cat.baseBudget / 100).toFixed(0)})`}
+                          </p>
+                        )}
 
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800">
@@ -449,12 +481,12 @@ export function Budget() {
           )}
 
           {/* Add budget for other expense categories only — excludes income and investment */}
-          {categories.filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id)).length > 0 && (
+          {categories.filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id) && !recurringDueByCat.has(c.id)).length > 0 && (
             <div className="border-t border-gray-100 dark:border-gray-800 px-4 py-3">
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Other categories</p>
               <div className="flex flex-wrap gap-2">
                 {categories
-                  .filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id))
+                  .filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id) && !recurringDueByCat.has(c.id))
                   .map((c) => (
                     editingCat === c.id ? (
                       <div key={c.id} className="flex items-center gap-1.5">
