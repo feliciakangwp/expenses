@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
@@ -32,18 +32,21 @@ function RecurringWidget() {
   const { recurringExpenses, categories } = useAppStore()
   const { saveTransaction, editRecurring, deleteRecurring } = useData()
   const { toast } = useToast()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const [editRec, setEditRec] = useState<RecurringExpense | null>(null)
   const [editAmount, setEditAmount] = useState('')
   const [editDate, setEditDate] = useState('')
   const [editFreq, setEditFreq] = useState<Frequency>('monthly')
   const today = format(new Date(), 'yyyy-MM-dd')
+  const hasAutoRecorded = useRef(false)
 
-  // Auto-record all items due today or earlier; skip items past their end date
+  // Auto-record items due today or earlier — runs once data has loaded
   useEffect(() => {
     const { recurringExpenses: allRec, categories: allCats } = useAppStore.getState()
+    if (allRec.length === 0 || hasAutoRecorded.current) return
+    hasAutoRecorded.current = true
 
-    // Deactivate schedules that have passed their end date without needing a new recording
+    // Deactivate schedules past their end date
     const pastEnd = allRec.filter((r) => r.is_active && r.end_date && r.next_payment_date > r.end_date)
     for (const rec of pastEnd) {
       editRecurring({ ...rec, is_active: false, updated_at: nowSGT() })
@@ -84,10 +87,20 @@ function RecurringWidget() {
         toast(`${dueNow.length} recurring payments recorded automatically`, { type: 'info' })
       }
     })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recurringExpenses.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = recurringExpenses.filter((r) => r.is_active)
-  if (active.length === 0) return null
+  const inactive = recurringExpenses.filter((r) => !r.is_active)
+
+  if (recurringExpenses.length === 0) return null
+
+  const fmtNextDate = (d: string) => {
+    if (d <= today) return 'Overdue'
+    const diff = Math.round((new Date(d).getTime() - new Date(today).getTime()) / 86400000)
+    if (diff === 1) return 'Tomorrow'
+    if (diff <= 7) return `In ${diff} days`
+    return format(parseISO(d), 'd MMM yyyy')
+  }
 
   const handleSkip = (rec: RecurringExpense) => {
     editRecurring({ ...rec, next_payment_date: advanceDate(rec.next_payment_date, rec.frequency), updated_at: nowSGT() })
@@ -124,7 +137,7 @@ function RecurringWidget() {
         >
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Recurring</span>
-            <span className="text-xs text-gray-400">{active.length} active</span>
+            <span className="text-xs text-gray-400">{active.length} active{inactive.length > 0 ? ` · ${inactive.length} ended` : ''}</span>
           </div>
           {open ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
         </button>
@@ -133,17 +146,20 @@ function RecurringWidget() {
           <div className="border-t border-gray-100 dark:border-gray-800 divide-y divide-gray-50 dark:divide-gray-800/50">
             {active.map((rec) => {
               const cat = categories.find((c) => c.id === rec.category_id)
+              const isOverdue = rec.next_payment_date <= today
+              const nextLabel = fmtNextDate(rec.next_payment_date)
               return (
                 <div key={rec.id} className="px-4 py-3">
                   <div className="flex items-center gap-3">
                     {cat && <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{rec.name}</span>
                         <span className="text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full flex-shrink-0">{FREQ_LABELS[rec.frequency]}</span>
+                        {isOverdue && <span className="text-[10px] font-medium text-red-600 bg-red-50 dark:bg-red-900/20 dark:text-red-400 px-1.5 py-0.5 rounded-full flex-shrink-0">Overdue</span>}
                       </div>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
-                        ${(rec.amount / 100).toFixed(2)} · Next {rec.next_payment_date}
+                        ${(rec.amount / 100).toFixed(2)} · Next: <span className={isOverdue ? 'text-red-500 dark:text-red-400 font-medium' : ''}>{nextLabel}</span>
                       </p>
                     </div>
                     <div className="flex gap-1 flex-shrink-0">
@@ -164,6 +180,32 @@ function RecurringWidget() {
                 </div>
               )
             })}
+            {inactive.length > 0 && (
+              <div className="px-4 py-2">
+                <p className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wide mb-2">Inactive</p>
+                {inactive.map((rec) => {
+                  const cat = categories.find((c) => c.id === rec.category_id)
+                  return (
+                    <div key={rec.id} className="flex items-center gap-3 py-2 opacity-50">
+                      {cat && <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-gray-600 dark:text-gray-400 truncate">{rec.name}</span>
+                          <span className="text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full flex-shrink-0">{FREQ_LABELS[rec.frequency]}</span>
+                        </div>
+                        <p className="text-xs text-gray-400">${(rec.amount / 100).toFixed(2)} · Ended</p>
+                      </div>
+                      <button
+                        onClick={() => handleDelete(rec)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-xs font-medium px-2.5 py-1.5"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
       </Card>

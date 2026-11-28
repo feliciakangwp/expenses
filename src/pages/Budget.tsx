@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Plus, Pencil, Target, X, Check, AlertTriangle } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts'
 import { useAppStore } from '@/store/app'
@@ -6,7 +6,6 @@ import { useData } from '@/hooks/useData'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card } from '@/components/ui/Card'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
-import { Button } from '@/components/ui/Button'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { PeriodSelector, periodToRange } from '@/components/ui/PeriodSelector'
 import { cn } from '@/lib/utils'
@@ -67,6 +66,20 @@ export function Budget() {
     return map
   }, [budgets, year, month])
 
+  // Auto-carry previous month's budgets to this month if none exist yet
+  useEffect(() => {
+    if (catBudgetMap.size > 0) return // already has budgets
+    const prevM = month === 1 ? 12 : month - 1
+    const prevY = month === 1 ? year - 1 : year
+    const prevBudgets = budgets.filter(
+      (b) => b.category_id && b.period === 'monthly' && b.year === prevY && b.month === prevM
+    )
+    if (prevBudgets.length === 0) return
+    for (const b of prevBudgets) {
+      saveCategoryBudget(year, month, b.category_id!, b.amount)
+    }
+  }, [year, month]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Categories to display: has a budget OR has spending this month
   const displayCategories = useMemo(() => {
     const ids = new Set([...catBudgetMap.keys(), ...spendByCat.keys()])
@@ -78,7 +91,6 @@ export function Budget() {
         budgeted: catBudgetMap.get(c.id) ?? null,
       }))
       .sort((a, b) => {
-        // Overspent first, then by spending desc
         const aOver = a.budgeted !== null && a.spent > a.budgeted
         const bOver = b.budgeted !== null && b.spent > b.budgeted
         if (aOver !== bOver) return aOver ? -1 : 1
@@ -156,7 +168,168 @@ export function Budget() {
 
       <div className="px-5 flex flex-col gap-4 pb-8 md:grid md:grid-cols-2 md:items-start">
 
-        {/* Category Budgets */}
+        {/* ── Left column: Overview + Year Chart ── */}
+        <div className="flex flex-col gap-4">
+
+          {/* Monthly Overview — shown first */}
+          <Card className="p-4">
+            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
+              {format(selectedDate, 'MMMM yyyy')} Overview
+            </h3>
+
+            {totalBudgeted > 0 ? (
+              <>
+                <div className="mb-3">
+                  <div className="flex justify-between mb-1.5 text-xs text-gray-500">
+                    <span>Total spent</span>
+                    <div className="flex items-center gap-1">
+                      <AmountDisplay cents={totalSpent} size="sm" />
+                      <span>/</span>
+                      <AmountDisplay cents={totalBudgeted} size="sm" color="muted" />
+                    </div>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-gray-100 dark:bg-gray-800">
+                    <div
+                      className={cn('h-2.5 rounded-full transition-all', overallBarColor)}
+                      style={{ width: `${Math.min(100, overallPct)}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between mt-1.5">
+                    <span className={cn('text-xs font-medium', overallStatusColor)}>
+                      {overallPct >= 100 ? `${(overallPct - 100).toFixed(0)}% over budget` : `${overallPct.toFixed(0)}% used`}
+                    </span>
+                    {totalBudgeted > totalSpent ? (
+                      <span className="text-xs text-gray-400">
+                        <AmountDisplay cents={totalBudgeted - totalSpent} size="sm" color="muted" /> left
+                      </span>
+                    ) : (
+                      <span className="text-xs text-red-400">Over budget</span>
+                    )}
+                  </div>
+                </div>
+
+                {overspentCats.length > 0 && (
+                  <div className="mb-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800/30 px-3 py-2.5">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <AlertTriangle size={12} className="text-red-500" />
+                      <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+                        {overspentCats.length} categor{overspentCats.length > 1 ? 'ies' : 'y'} over budget
+                      </p>
+                    </div>
+                    {overspentCats.map((c) => (
+                      <p key={c.id} className="text-xs text-red-500 ml-4">
+                        {c.name}: over by ${((c.spent - c.budgeted!) / 100).toFixed(2)}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {unbudgetedSpend > 0 && (
+                  <div className="mb-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/30 px-3 py-2 flex items-center justify-between">
+                    <p className="text-xs text-amber-700 dark:text-amber-400">Unbudgeted spend</p>
+                    <AmountDisplay cents={unbudgetedSpend} size="sm" />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+                    <p className="text-xs text-gray-500 mb-1">Days Remaining</p>
+                    <p className="text-2xl font-bold text-gray-900 dark:text-gray-50">{daysRemaining}</p>
+                  </div>
+                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+                    <p className="text-xs text-gray-500 mb-1">Projected (est.)</p>
+                    <AmountDisplay cents={Math.round(projectedSpend)} size="lg" />
+                    <p className="text-[10px] text-gray-400 mt-0.5">At current pace</p>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="text-center py-6">
+                <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">No category budgets set</p>
+                <p className="text-xs text-gray-400">Set budgets per category on the right to see your overall progress here.</p>
+                {totalSpent > 0 && (
+                  <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+                    <p className="text-xs text-gray-500 mb-1">Spent this month</p>
+                    <AmountDisplay cents={totalSpent} size="lg" />
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+
+          {/* Year Overview Chart */}
+          {yearChartData.length > 0 && (
+            <Card className="p-4">
+              <div className="flex items-center justify-between mb-1">
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  {year} Overview
+                </h3>
+                {overspentMonths > 0 && (
+                  <span className="text-xs font-semibold text-red-500 bg-red-50 dark:bg-red-900/20 px-2 py-0.5 rounded-full">
+                    {overspentMonths} month{overspentMonths > 1 ? 's' : ''} over budget
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-4 mt-2 mb-4">
+                <div className="flex items-center gap-1.5">
+                  <div className="w-3 h-3 rounded-sm bg-emerald-500" />
+                  <span className="text-xs text-gray-500">Within budget</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-3 h-3 rounded-sm bg-red-500" />
+                  <span className="text-xs text-gray-500">Over budget</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-3 h-3 rounded-sm bg-gray-300 dark:bg-gray-600" />
+                  <span className="text-xs text-gray-500">No budget</span>
+                </div>
+              </div>
+
+              <ResponsiveContainer width="100%" height={180}>
+                <BarChart data={yearChartData} barCategoryGap="25%" margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+                  <XAxis dataKey="month" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+                  <YAxis
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+                  />
+                  <Tooltip
+                    content={({ active, payload, label }) => {
+                      if (!active || !payload?.length) return null
+                      const d = payload[0]?.payload
+                      if (!d) return null
+                      return (
+                        <div className="bg-white dark:bg-gray-900 rounded-xl p-3 shadow-lg border border-gray-100 dark:border-gray-800">
+                          <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">{label}</p>
+                          {d.hasBudget ? (
+                            <>
+                              <p className="text-xs text-gray-500">Budget: <span className="font-medium text-gray-700 dark:text-gray-300">${d.budgetAmt.toFixed(0)}</span></p>
+                              <p className={`text-xs ${d.overspend > 0 ? 'text-red-500' : 'text-emerald-600'}`}>
+                                Spent: <span className="font-medium">${d.totalSpent.toFixed(0)}</span>
+                              </p>
+                              {d.overspend > 0 && (
+                                <p className="text-xs text-red-500 font-medium">Over by: ${d.overspend.toFixed(0)}</p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-xs text-gray-500">Spent: <span className="font-medium text-gray-700 dark:text-gray-300">${d.totalSpent.toFixed(0)}</span></p>
+                          )}
+                        </div>
+                      )
+                    }}
+                  />
+                  <Bar dataKey="noBudget" stackId="a" fill="#d1d5db" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="withinBudget" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="overspend" stackId="a" fill="#ef4444" radius={[2, 2, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </Card>
+          )}
+        </div>
+
+        {/* ── Right column: Category Budgets ── */}
         <Card className="overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Category Budgets</h3>
@@ -276,13 +449,13 @@ export function Budget() {
             </div>
           )}
 
-          {/* Add budget for other categories */}
-          {categories.filter((c) => !catBudgetMap.has(c.id) && !spendByCat.has(c.id)).length > 0 && (
+          {/* Add budget for other expense categories only — excludes income and investment */}
+          {categories.filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id)).length > 0 && (
             <div className="border-t border-gray-100 dark:border-gray-800 px-4 py-3">
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Other categories</p>
               <div className="flex flex-wrap gap-2">
                 {categories
-                  .filter((c) => !catBudgetMap.has(c.id) && !spendByCat.has(c.id))
+                  .filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id))
                   .map((c) => (
                     editingCat === c.id ? (
                       <div key={c.id} className="flex items-center gap-1.5">
@@ -323,166 +496,6 @@ export function Budget() {
           )}
         </Card>
 
-        {/* Right column */}
-        <div className="flex flex-col gap-4">
-
-          {/* Overall Summary */}
-          <Card className="p-4">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
-              {format(selectedDate, 'MMMM yyyy')} Overview
-            </h3>
-
-            {totalBudgeted > 0 ? (
-              <>
-                <div className="mb-3">
-                  <div className="flex justify-between mb-1.5 text-xs text-gray-500">
-                    <span>Total spent</span>
-                    <div className="flex items-center gap-1">
-                      <AmountDisplay cents={totalSpent} size="sm" />
-                      <span>/</span>
-                      <AmountDisplay cents={totalBudgeted} size="sm" color="muted" />
-                    </div>
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-gray-100 dark:bg-gray-800">
-                    <div
-                      className={cn('h-2.5 rounded-full transition-all', overallBarColor)}
-                      style={{ width: `${Math.min(100, overallPct)}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between mt-1.5">
-                    <span className={cn('text-xs font-medium', overallStatusColor)}>
-                      {overallPct >= 100 ? `${(overallPct - 100).toFixed(0)}% over budget` : `${overallPct.toFixed(0)}% used`}
-                    </span>
-                    {totalBudgeted > totalSpent ? (
-                      <span className="text-xs text-gray-400">
-                        <AmountDisplay cents={totalBudgeted - totalSpent} size="sm" color="muted" /> left
-                      </span>
-                    ) : (
-                      <span className="text-xs text-red-400">Over budget</span>
-                    )}
-                  </div>
-                </div>
-
-                {overspentCats.length > 0 && (
-                  <div className="mb-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800/30 px-3 py-2.5">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <AlertTriangle size={12} className="text-red-500" />
-                      <p className="text-xs font-semibold text-red-600 dark:text-red-400">
-                        {overspentCats.length} categor{overspentCats.length > 1 ? 'ies' : 'y'} over budget
-                      </p>
-                    </div>
-                    {overspentCats.map((c) => (
-                      <p key={c.id} className="text-xs text-red-500 ml-4">
-                        {c.name}: over by ${((c.spent - c.budgeted!) / 100).toFixed(2)}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {unbudgetedSpend > 0 && (
-                  <div className="mb-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/30 px-3 py-2 flex items-center justify-between">
-                    <p className="text-xs text-amber-700 dark:text-amber-400">Unbudgeted spend</p>
-                    <AmountDisplay cents={unbudgetedSpend} size="sm" />
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
-                    <p className="text-xs text-gray-500 mb-1">Days Remaining</p>
-                    <p className="text-2xl font-bold text-gray-900 dark:text-gray-50">{daysRemaining}</p>
-                  </div>
-                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
-                    <p className="text-xs text-gray-500 mb-1">Projected (est.)</p>
-                    <AmountDisplay cents={Math.round(projectedSpend)} size="lg" />
-                    <p className="text-[10px] text-gray-400 mt-0.5">At current pace</p>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="text-center py-6">
-                <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">No category budgets set</p>
-                <p className="text-xs text-gray-400">Set budgets per category on the left to see your overall progress here.</p>
-                {totalSpent > 0 && (
-                  <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
-                    <p className="text-xs text-gray-500 mb-1">Spent this month</p>
-                    <AmountDisplay cents={totalSpent} size="lg" />
-                  </div>
-                )}
-              </div>
-            )}
-          </Card>
-
-          {/* Year Overview Chart */}
-          {yearChartData.length > 0 && (
-            <Card className="p-4">
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                  {year} Overview
-                </h3>
-                {overspentMonths > 0 && (
-                  <span className="text-xs font-semibold text-red-500 bg-red-50 dark:bg-red-900/20 px-2 py-0.5 rounded-full">
-                    {overspentMonths} month{overspentMonths > 1 ? 's' : ''} over budget
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4 mt-2 mb-4">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded-sm bg-emerald-500" />
-                  <span className="text-xs text-gray-500">Within budget</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded-sm bg-red-500" />
-                  <span className="text-xs text-gray-500">Over budget</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded-sm bg-gray-300 dark:bg-gray-600" />
-                  <span className="text-xs text-gray-500">No budget</span>
-                </div>
-              </div>
-
-              <ResponsiveContainer width="100%" height={180}>
-                <BarChart data={yearChartData} barCategoryGap="25%" margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-                  <XAxis dataKey="month" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
-                  />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (!active || !payload?.length) return null
-                      const d = payload[0]?.payload
-                      if (!d) return null
-                      return (
-                        <div className="bg-white dark:bg-gray-900 rounded-xl p-3 shadow-lg border border-gray-100 dark:border-gray-800">
-                          <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">{label}</p>
-                          {d.hasBudget ? (
-                            <>
-                              <p className="text-xs text-gray-500">Budget: <span className="font-medium text-gray-700 dark:text-gray-300">${d.budgetAmt.toFixed(0)}</span></p>
-                              <p className={`text-xs ${d.overspend > 0 ? 'text-red-500' : 'text-emerald-600'}`}>
-                                Spent: <span className="font-medium">${d.totalSpent.toFixed(0)}</span>
-                              </p>
-                              {d.overspend > 0 && (
-                                <p className="text-xs text-red-500 font-medium">Over by: ${d.overspend.toFixed(0)}</p>
-                              )}
-                            </>
-                          ) : (
-                            <p className="text-xs text-gray-500">Spent: <span className="font-medium text-gray-700 dark:text-gray-300">${d.totalSpent.toFixed(0)}</span></p>
-                          )}
-                        </div>
-                      )
-                    }}
-                  />
-                  <Bar dataKey="noBudget" stackId="a" fill="#d1d5db" radius={[2, 2, 0, 0]} />
-                  <Bar dataKey="withinBudget" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="overspend" stackId="a" fill="#ef4444" radius={[2, 2, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </Card>
-          )}
-        </div>
       </div>
     </div>
   )

@@ -33,7 +33,7 @@ export function useData() {
         supabase.from('payment_methods').select('*').eq('user_id', currentUser.id).eq('is_archived', false).order('sort_order'),
         supabase.from('budgets').select('*').eq('user_id', currentUser.id),
         supabase.from('investments').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false }),
-        supabase.from('recurring_expenses').select('*').eq('user_id', currentUser.id).eq('is_active', true),
+        supabase.from('recurring_expenses').select('*').eq('user_id', currentUser.id).order('next_payment_date', { ascending: true }),
       ])
 
       let cats = catRes.data as Category[] | null
