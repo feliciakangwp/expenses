@@ -195,9 +195,33 @@ export function Budget() {
 
   const saveEdit = async (catId: string) => {
     const amount = Math.round(parseFloat(editValue) * 100)
-    if (amount > 0) {
-      await saveCategoryBudget(year, month, catId, amount)
+    if (amount <= 0) { setEditingCat(null); setEditValue(''); return }
+
+    const oldAmount = catBudgetMap.get(catId) ?? null
+    await saveCategoryBudget(year, month, catId, amount)
+
+    // Cascade forward: propagate to future months that haven't been customised differently.
+    // A future month is eligible if it has no budget for this category yet, or its current
+    // budget equals the old amount (meaning it was auto-carried, not manually set).
+    let y = year, m = month
+    for (let i = 0; i < 12; i++) {
+      m += 1
+      if (m > 12) { m = 1; y += 1 }
+      const future = budgets.find(
+        (b) => b.category_id === catId && b.period === 'monthly' && b.year === y && b.month === m
+      )
+      if (future === undefined) {
+        // Month has no budget for this category yet — create it
+        await saveCategoryBudget(y, m, catId, amount)
+      } else if (future.amount === (oldAmount ?? -1)) {
+        // Was auto-carried from previous month — update to match new amount
+        await saveCategoryBudget(y, m, catId, amount)
+      } else {
+        // User customised this month differently — stop cascading
+        break
+      }
     }
+
     setEditingCat(null)
     setEditValue('')
   }
