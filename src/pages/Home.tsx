@@ -1,59 +1,328 @@
-import { useState, useMemo } from 'react'
-import { Eye, EyeOff, Bell } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { useState, useMemo, useEffect, useRef } from 'react'
+import { Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
 import { useStats } from '@/hooks/useStats'
 import { QuickExpenseEntry } from '@/components/expenses/QuickExpenseEntry'
-import { TransactionItem } from '@/components/expenses/TransactionItem'
 import { TransactionDetail } from '@/components/expenses/TransactionDetail'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import { Card } from '@/components/ui/Card'
 import { Sheet } from '@/components/ui/Sheet'
 import { useToast } from '@/components/ui/Toast'
-import type { Transaction, Subcategory, Category } from '@/types'
-import { formatDate } from '@/lib/utils'
-import { getMonthRange } from '@/lib/utils'
+import type { Transaction, Subcategory, RecurringExpense, Frequency } from '@/types'
+import { getMonthRange, generateId, nowSGT } from '@/lib/utils'
+import { DEFAULT_SUBCATEGORIES } from '@/data/categories'
+import { format, parseISO, addWeeks, addMonths, addYears } from 'date-fns'
 
-const RECENT_LIMIT = 5
+function advanceDate(date: string, freq: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'): string {
+  const d = parseISO(date)
+  switch (freq) {
+    case 'weekly': return format(addWeeks(d, 1), 'yyyy-MM-dd')
+    case 'biweekly': return format(addWeeks(d, 2), 'yyyy-MM-dd')
+    case 'monthly': return format(addMonths(d, 1), 'yyyy-MM-dd')
+    case 'quarterly': return format(addMonths(d, 3), 'yyyy-MM-dd')
+    case 'annual': return format(addYears(d, 1), 'yyyy-MM-dd')
+  }
+}
+
+const FREQ_LABELS: Record<string, string> = { weekly: 'Weekly', biweekly: 'Bi-weekly', monthly: 'Monthly', quarterly: 'Quarterly', annual: 'Annually' }
+
+function RecurringWidget() {
+  const { recurringExpenses, categories } = useAppStore()
+  const { saveTransaction, editRecurring, deleteRecurring } = useData()
+  const { toast } = useToast()
+  const [open, setOpen] = useState(true)
+  const [editRec, setEditRec] = useState<RecurringExpense | null>(null)
+  const [editAmount, setEditAmount] = useState('')
+  const [editDate, setEditDate] = useState('')
+  const [editFreq, setEditFreq] = useState<Frequency>('monthly')
+  const today = format(new Date(), 'yyyy-MM-dd')
+  const hasAutoRecorded = useRef(false)
+
+  // Auto-record items due today or earlier — runs when data first loads (not just on mount)
+  useEffect(() => {
+    const { recurringExpenses: allRec, categories: allCats } = useAppStore.getState()
+    if (allRec.length === 0 || hasAutoRecorded.current) return
+    hasAutoRecorded.current = true
+
+    // Deactivate schedules that have passed their end date
+    const pastEnd = allRec.filter((r) => r.is_active && r.end_date && r.next_payment_date > r.end_date)
+    for (const rec of pastEnd) {
+      editRecurring({ ...rec, is_active: false, updated_at: nowSGT() })
+    }
+
+    // Items due today or earlier
+    const dueNow = allRec.filter(
+      (r) => r.is_active && r.next_payment_date <= today && (!r.end_date || r.next_payment_date <= r.end_date)
+    )
+    if (dueNow.length === 0) return
+
+    Promise.all(
+      dueNow.map((rec) => {
+        const cat = allCats.find((c) => c.id === rec.category_id)
+        if (!cat) return Promise.resolve()
+        return saveTransaction({
+          categoryId: rec.category_id,
+          subcategoryId: rec.subcategory_id,
+          amount: rec.amount,
+          paymentMethodId: rec.payment_method_id,
+          description: rec.name,
+          transactionDate: `${rec.next_payment_date}T00:00:00`,
+          notes: '',
+          isNeeds: cat.is_needs,
+          type: 'expense',
+          isRecurring: true,
+          recurringExpenseId: rec.id,
+        }).then(() => {
+          const nextDate = advanceDate(rec.next_payment_date, rec.frequency)
+          const shouldDeactivate = !!(rec.end_date && nextDate > rec.end_date)
+          editRecurring({ ...rec, next_payment_date: nextDate, is_active: shouldDeactivate ? false : rec.is_active, updated_at: nowSGT() })
+        })
+      })
+    ).then(() => {
+      if (dueNow.length === 1) {
+        toast(`${dueNow[0].name} recorded automatically`, { type: 'info' })
+      } else {
+        toast(`${dueNow.length} recurring payments recorded automatically`, { type: 'info' })
+      }
+    })
+  }, [recurringExpenses.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const active = recurringExpenses.filter((r) => r.is_active)
+  const inactive = recurringExpenses.filter((r) => !r.is_active)
+
+  if (recurringExpenses.length === 0) return null
+
+  const fmtNextDate = (d: string) => {
+    if (d <= today) return 'Overdue'
+    const diff = Math.round((new Date(d).getTime() - new Date(today).getTime()) / 86400000)
+    if (diff === 1) return 'Tomorrow'
+    if (diff <= 7) return `In ${diff} days`
+    return format(parseISO(d), 'd MMM yyyy')
+  }
+
+  const handleSkip = (rec: RecurringExpense) => {
+    editRecurring({ ...rec, next_payment_date: advanceDate(rec.next_payment_date, rec.frequency), updated_at: nowSGT() })
+    toast(`${rec.name} skipped — next payment moved forward`, { type: 'info' })
+  }
+
+  const openEdit = (rec: RecurringExpense) => {
+    setEditRec(rec)
+    setEditAmount((rec.amount / 100).toFixed(2))
+    setEditDate(rec.next_payment_date)
+    setEditFreq(rec.frequency)
+  }
+
+  const saveEdit = () => {
+    if (!editRec) return
+    const newAmount = Math.round(parseFloat(editAmount) * 100)
+    editRecurring({ ...editRec, amount: newAmount, next_payment_date: editDate, frequency: editFreq, updated_at: nowSGT() })
+    toast(`${editRec.name} updated`, { type: 'success' })
+    setEditRec(null)
+  }
+
+  const handleDelete = (rec: RecurringExpense) => {
+    deleteRecurring(rec.id)
+    setEditRec(null)
+    toast(`${rec.name} removed`, { type: 'info' })
+  }
+
+  return (
+    <>
+      <Card className="mx-4 md:mx-0 overflow-hidden">
+        <button
+          onClick={() => setOpen(!open)}
+          className="w-full flex items-center justify-between px-4 py-3"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Recurring</span>
+            <span className="text-xs text-gray-400">{active.length} active{inactive.length > 0 ? ` · ${inactive.length} ended` : ''}</span>
+          </div>
+          {open ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+        </button>
+
+        {open && (
+          <div className="border-t border-gray-100 dark:border-gray-800 divide-y divide-gray-50 dark:divide-gray-800/50">
+            {active.map((rec) => {
+              const cat = categories.find((c) => c.id === rec.category_id)
+              const isOverdue = rec.next_payment_date <= today
+              const nextLabel = fmtNextDate(rec.next_payment_date)
+              return (
+                <div key={rec.id} className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    {cat && <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{rec.name}</span>
+                        <span className="text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full flex-shrink-0">{FREQ_LABELS[rec.frequency]}</span>
+                        {isOverdue && <span className="text-[10px] font-medium text-red-600 bg-red-50 dark:bg-red-900/20 dark:text-red-400 px-1.5 py-0.5 rounded-full flex-shrink-0">Overdue</span>}
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        ${(rec.amount / 100).toFixed(2)} · Next: <span className={isOverdue ? 'text-red-500 dark:text-red-400 font-medium' : ''}>{nextLabel}</span>
+                      </p>
+                    </div>
+                    <div className="flex gap-1 flex-shrink-0">
+                      <button
+                        onClick={() => openEdit(rec)}
+                        className="rounded-lg bg-primary-600 text-white text-xs font-medium px-2.5 py-1.5"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => handleSkip(rec)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs font-medium px-2.5 py-1.5"
+                      >
+                        Skip
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+            {inactive.length > 0 && (
+              <div className="px-4 py-2">
+                <p className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wide mb-2">Inactive</p>
+                {inactive.map((rec) => {
+                  const cat = categories.find((c) => c.id === rec.category_id)
+                  return (
+                    <div key={rec.id} className="flex items-center gap-3 py-2 opacity-50">
+                      {cat && <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-gray-600 dark:text-gray-400 truncate">{rec.name}</span>
+                          <span className="text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full flex-shrink-0">{FREQ_LABELS[rec.frequency]}</span>
+                        </div>
+                        <p className="text-xs text-gray-400">${(rec.amount / 100).toFixed(2)} · Ended</p>
+                      </div>
+                      <button
+                        onClick={() => handleDelete(rec)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-xs font-medium px-2.5 py-1.5"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Edit Schedule Sheet */}
+      <Sheet open={editRec !== null} onClose={() => setEditRec(null)} title="Edit Schedule">
+        {editRec && (
+          <div className="px-5 flex flex-col gap-4 pb-6">
+            <div>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Amount</label>
+              <div className="relative">
+                <span className="absolute left-3 top-2.5 text-gray-400">$</span>
+                <input
+                  type="number" min="0" step="0.01"
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-7 pr-3 py-2.5 text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Next payment date</label>
+              <input
+                type="date"
+                value={editDate}
+                onChange={(e) => setEditDate(e.target.value)}
+                className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2.5 text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Frequency</label>
+              <div className="flex flex-wrap gap-2">
+                {(['weekly', 'biweekly', 'monthly', 'quarterly', 'annual'] as const).map((f) => (
+                  <button key={f} onClick={() => setEditFreq(f)}
+                    className={`rounded-xl px-3 py-1.5 text-sm font-medium transition-all ${editFreq === f ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}
+                  >{FREQ_LABELS[f]}</button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              onClick={saveEdit}
+              disabled={!editAmount || parseFloat(editAmount) <= 0}
+              className="w-full rounded-xl bg-primary-600 text-white py-3 font-medium disabled:opacity-40"
+            >
+              Update Schedule
+            </button>
+
+            <button
+              onClick={() => handleDelete(editRec)}
+              className="w-full rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 py-3 font-medium text-sm"
+            >
+              Delete Recurring Schedule
+            </button>
+          </div>
+        )}
+      </Sheet>
+    </>
+  )
+}
 
 export function Home() {
   const {
     transactions, categories, paymentMethods, preferences,
     privacyMode, setPrivacyMode, isDemoMode,
   } = useAppStore()
-  const { saveTransaction, removeTransaction } = useData()
+  const { saveTransaction, removeTransaction, saveRecurring } = useData()
   const stats = useStats()
   const { toast } = useToast()
 
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
-  const [showEntry, setShowEntry] = useState(false)
 
-  // Build subcategory map
+  // Build subcategory map from category names → DEFAULT_SUBCATEGORIES
   const subcategoryMap = useMemo(() => {
     const map: Record<string, Subcategory[]> = {}
-    // In demo mode, derive from category data only
+    for (const cat of categories) {
+      const names = DEFAULT_SUBCATEGORIES[cat.name] ?? []
+      map[cat.id] = names.map((name, i) => ({
+        id: `${cat.id}-sub-${i}`,
+        category_id: cat.id,
+        user_id: cat.user_id ?? null,
+        name,
+        sort_order: i + 1,
+        is_archived: false,
+        created_at: cat.created_at,
+        updated_at: cat.updated_at,
+      }))
+    }
     return map
   }, [categories])
 
-  // Recent category IDs (most used)
+  // Category IDs sorted by usage frequency (most used first)
   const recentCategoryIds = useMemo(() => {
     const expenseTx = transactions.filter((t) => t.type === 'expense')
     const freq = new Map<string, number>()
-    for (const t of expenseTx.slice(0, 50)) {
+    for (const t of expenseTx.slice(0, 100)) {
       freq.set(t.category_id, (freq.get(t.category_id) ?? 0) + 1)
     }
     return [...freq.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => id)
-      .slice(0, 8)
   }, [transactions])
 
-  const recentTransactions = useMemo(
-    () => transactions.slice(0, RECENT_LIMIT),
-    [transactions]
-  )
+  // Payment methods sorted by usage frequency (most used first)
+  const sortedPaymentMethods = useMemo(() => {
+    const freq = new Map<string, number>()
+    for (const t of transactions) {
+      if (t.payment_method_id) {
+        freq.set(t.payment_method_id, (freq.get(t.payment_method_id) ?? 0) + 1)
+      }
+    }
+    return [...paymentMethods]
+      .filter((p) => !p.is_archived)
+      .sort((a, b) => (freq.get(b.id) ?? 0) - (freq.get(a.id) ?? 0))
+  }, [transactions, paymentMethods])
 
   const { start: monthStart, end: monthEnd } = getMonthRange()
   const topCategories = useMemo(() => {
@@ -78,20 +347,42 @@ export function Home() {
 
   const handleSave = async (data: Parameters<typeof QuickExpenseEntry>[0]['onSave'] extends (d: infer D) => any ? D : never) => {
     try {
+      const txType = data.fromSavings ? 'savings' : 'expense'
       const saved = await saveTransaction({
         categoryId: data.category.id,
         subcategoryId: data.subcategoryId,
         amount: data.amount,
         paymentMethodId: data.paymentMethodId,
         description: data.description,
-        merchant: data.merchant,
         transactionDate: data.transactionDate,
-        notes: data.notes,
+        notes: '',
         isNeeds: data.isNeeds,
-        type: 'expense',
+        type: txType,
       })
       if (saved) {
-        toast('Expense saved', {
+        if (data.isRecurring && txType === 'expense') {
+          const rec: RecurringExpense = {
+            id: generateId(),
+            user_id: saved.user_id,
+            name: data.description || data.category.name,
+            amount: data.amount,
+            currency: 'SGD',
+            category_id: data.category.id,
+            subcategory_id: data.subcategoryId,
+            payment_method_id: data.paymentMethodId,
+            frequency: data.recurringFrequency,
+            next_payment_date: advanceDate(data.transactionDate.split('T')[0], data.recurringFrequency),
+            end_date: data.recurringEndDate,
+            is_active: true,
+            auto_record: false,
+            notes: null,
+            created_at: nowSGT(),
+            updated_at: nowSGT(),
+            category: data.category,
+          }
+          saveRecurring(rec)
+        }
+        toast(data.fromSavings ? 'Savings drawdown recorded' : 'Expense saved', {
           type: 'success',
           action: {
             label: 'Undo',
@@ -111,9 +402,12 @@ export function Home() {
   const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening'
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 pb-24">
-      {/* Header */}
-      <div className="bg-gradient-to-br from-primary-600 to-primary-800 px-5 pt-14 pb-6 safe-area-inset-top">
+    <div className="min-h-screen bg-primary-700 md:bg-gray-50 dark:bg-gray-950">
+      {/* Mobile Header (hidden on desktop) */}
+      <div
+        className="md:hidden bg-gradient-to-br from-primary-600 to-primary-800 px-5 pb-6"
+        style={{ paddingTop: 'max(3.5rem, calc(env(safe-area-inset-top, 0px) + 1.25rem))' }}
+      >
         <div className="flex items-center justify-between mb-5">
           <div>
             <p className="text-primary-200 text-sm">{greeting} 👋</p>
@@ -134,7 +428,7 @@ export function Home() {
           </div>
         </div>
 
-        {/* Stats Row */}
+        {/* Stats Row — mobile */}
         <div className="grid grid-cols-3 gap-3">
           {[
             { label: 'Today', value: stats.today },
@@ -148,7 +442,6 @@ export function Home() {
           ))}
         </div>
 
-        {/* Budget Bar */}
         {stats.monthBudget && (
           <div className="mt-3 rounded-2xl bg-white/10 backdrop-blur-sm px-3 py-3">
             <div className="flex justify-between mb-1.5">
@@ -167,74 +460,140 @@ export function Home() {
         )}
       </div>
 
-      {/* Quick Entry */}
-      <div className="mx-4 -mt-4">
-        <Card className="overflow-hidden">
-          <div className="px-5 pt-4 pb-2">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">Add Expense</h2>
-          </div>
-          <QuickExpenseEntry
-            categories={categories}
-            subcategories={subcategoryMap}
-            paymentMethods={paymentMethods}
-            defaultPaymentMethodId={preferences?.default_payment_method_id}
-            recentCategoryIds={recentCategoryIds}
-            onSave={handleSave}
-          />
-        </Card>
+      {/* Desktop Header (hidden on mobile) */}
+      <div className="hidden md:flex items-center justify-between px-6 pt-8 pb-6">
+        <div>
+          <p className="text-gray-500 dark:text-gray-400 text-sm">{greeting} 👋</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-50 mt-0.5">Dashboard</h1>
+        </div>
+        <div className="flex items-center gap-3">
+          {isDemoMode && (
+            <span className="rounded-xl bg-amber-100 dark:bg-amber-900/30 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
+              Demo Mode
+            </span>
+          )}
+          <button
+            onClick={() => setPrivacyMode(!privacyMode)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+          >
+            {privacyMode ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </div>
       </div>
 
-      {/* Top Categories */}
-      {topCategories.length > 0 && (
-        <div className="mt-5 px-5">
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-            Top categories this month
-          </h2>
-          <div className="flex flex-col gap-2">
-            {topCategories.map(({ category: cat, amount }) => {
-              const monthTotal = stats.month
-              const pct = monthTotal > 0 ? (amount / monthTotal) * 100 : 0
-              return (
-                <div key={cat!.id} className="flex items-center gap-3">
-                  <CategoryIcon icon={cat!.icon} color={cat!.color} size="sm" />
-                  <div className="flex-1">
-                    <div className="flex justify-between mb-1">
-                      <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{cat!.name}</span>
-                      <AmountDisplay cents={amount} size="md" />
-                    </div>
-                    <div className="h-1 w-full rounded-full bg-gray-100 dark:bg-gray-800">
-                      <div
-                        className="h-1 rounded-full"
-                        style={{ width: `${pct}%`, backgroundColor: cat!.color }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Recent Transactions */}
-      {recentTransactions.length > 0 && (
-        <div className="mt-5">
-          <div className="flex items-center justify-between px-5 mb-3">
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Recent</h2>
-          </div>
-          <Card>
-            <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
-              {recentTransactions.map((tx) => (
-                <TransactionItem
-                  key={tx.id}
-                  transaction={tx}
-                  onClick={() => setSelectedTx(tx)}
-                />
-              ))}
+      {/* Desktop Stats Row */}
+      <div className="hidden md:grid grid-cols-3 gap-4 px-6 mb-6">
+        {[
+          { label: 'Today', value: stats.today, emoji: '📅' },
+          { label: 'This Week', value: stats.week, emoji: '📆' },
+          { label: 'This Month', value: stats.month, emoji: '🗓️' },
+        ].map(({ label, value, emoji }) => (
+          <Card key={label} className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-base">{emoji}</span>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
             </div>
+            <AmountDisplay cents={value} size="xl" />
           </Card>
+        ))}
+      </div>
+
+      {/* Main content area: 2-col on desktop */}
+      <div className="md:grid md:grid-cols-[1fr_380px] md:gap-6 md:px-6 md:items-start">
+        {/* Left: Quick Entry */}
+        <div>
+          {/* Mobile: overlap card */}
+          <div className="mx-4 -mt-4 md:hidden">
+            <Card className="overflow-hidden">
+              <div className="px-5 pt-4 pb-2">
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">Add Expense</h2>
+              </div>
+              <QuickExpenseEntry
+                categories={categories}
+                subcategories={subcategoryMap}
+                paymentMethods={sortedPaymentMethods}
+                defaultPaymentMethodId={preferences?.default_payment_method_id}
+                recentCategoryIds={recentCategoryIds}
+                onSave={handleSave}
+              />
+            </Card>
+          </div>
+
+          {/* Desktop: regular card */}
+          <div className="hidden md:block">
+            <Card className="overflow-hidden">
+              <div className="px-5 pt-4 pb-2">
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">Add Expense</h2>
+              </div>
+              <QuickExpenseEntry
+                categories={categories}
+                subcategories={subcategoryMap}
+                paymentMethods={sortedPaymentMethods}
+                defaultPaymentMethodId={preferences?.default_payment_method_id}
+                recentCategoryIds={recentCategoryIds}
+                onSave={handleSave}
+              />
+            </Card>
+          </div>
         </div>
-      )}
+
+        {/* Right: Top Categories + Recent */}
+        <div className="mt-5 md:mt-0 flex flex-col gap-4 pb-24 md:pb-10">
+          {/* Budget bar on desktop */}
+          {stats.monthBudget && (
+            <Card className="hidden md:block p-4">
+              <div className="flex justify-between mb-2">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Monthly Budget</span>
+                <span className="text-xs text-gray-500">
+                  {privacyMode ? '••• / •••' : `$${(stats.monthBudgetUsed / 100).toFixed(0)} / $${(stats.monthBudget / 100).toFixed(0)}`}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-gray-100 dark:bg-gray-800">
+                <div
+                  className={`h-2 rounded-full transition-all ${budgetColor}`}
+                  style={{ width: `${Math.min(100, budgetPct ?? 0)}%` }}
+                />
+              </div>
+            </Card>
+          )}
+
+          {/* Top Categories */}
+          {topCategories.length > 0 && (
+            <Card className="mx-4 p-4 md:mx-0">
+              <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
+                Top categories this month
+              </h2>
+              <div className="flex flex-col gap-2">
+                {topCategories.map(({ category: cat, amount }) => {
+                  const monthTotal = stats.month
+                  const pct = monthTotal > 0 ? (amount / monthTotal) * 100 : 0
+                  return (
+                    <div key={cat!.id} className="flex items-center gap-3">
+                      <CategoryIcon icon={cat!.icon} color={cat!.color} size="sm" />
+                      <div className="flex-1">
+                        <div className="flex justify-between mb-1">
+                          <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{cat!.name}</span>
+                          <AmountDisplay cents={amount} size="md" />
+                        </div>
+                        <div className="h-1 w-full rounded-full bg-gray-100 dark:bg-gray-800">
+                          <div
+                            className="h-1 rounded-full"
+                            style={{ width: `${pct}%`, backgroundColor: cat!.color }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </Card>
+          )}
+
+          {/* Recurring Expenses */}
+          <RecurringWidget />
+
+        </div>
+      </div>
 
       {/* Transaction Detail Sheet */}
       <Sheet
@@ -247,6 +606,7 @@ export function Home() {
             transaction={selectedTx}
             onDelete={() => {
               removeTransaction(selectedTx.id)
+              setSelectedTx(null)
               toast('Transaction deleted', {
                 type: 'info',
                 action: {
