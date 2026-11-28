@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import { PeriodSelector, periodToRange } from '@/components/ui/PeriodSelector'
 import { useToast } from '@/components/ui/Toast'
-import type { Transaction, Investment, RecurringExpense, Frequency } from '@/types'
+import type { Transaction, Investment, RecurringExpense, Frequency, Category } from '@/types'
 import { formatDate, generateId, nowSGT } from '@/lib/utils'
 import { groupTransactionsByDate } from '@/lib/utils'
 import { format, differenceInDays, parseISO } from 'date-fns'
@@ -591,7 +591,7 @@ function AddInvestmentSheet({
 
 function InvestmentsTab() {
   const { investments, transactions, categories, user, isDemoMode } = useAppStore()
-  const { saveInvestment, editInvestment, deleteInvestment, saveTransaction, removeTransaction } = useData()
+  const { saveInvestment, editInvestment, deleteInvestment, saveTransaction, removeTransaction, saveCategory } = useData()
   const [addOpen, setAddOpen] = useState(false)
   const [editInv, setEditInv] = useState<Investment | null>(null)
   const [sort, setSort] = useState<InvSort>('newest')
@@ -607,6 +607,26 @@ function InvestmentsTab() {
   const [walletDeleteId, setWalletDeleteId] = useState<string | null>(null)
 
   const investCat = useMemo(() => categories.find((c) => c.transaction_type === 'investment'), [categories])
+
+  // Returns the investment category, creating it first if it doesn't exist yet
+  // (default categories are only seeded on fresh accounts)
+  const getOrCreateInvestCat = async (): Promise<Category> => {
+    const existing = useAppStore.getState().categories.find((c) => c.transaction_type === 'investment')
+    if (existing) return existing
+    const newCat: Category = {
+      id: generateId(),
+      user_id: isDemoMode ? 'demo-user' : (user?.id ?? 'demo-user'),
+      name: 'Investment',
+      icon: 'trending-up',
+      color: '#6366f1',
+      transaction_type: 'investment',
+      is_needs: null, is_fixed: null, monthly_budget: null,
+      sort_order: 100, is_archived: false, is_system: false, is_pinned: false,
+      created_at: nowSGT(), updated_at: nowSGT(),
+    }
+    await saveCategory(newCat)
+    return newCat
+  }
   const walletEntries = useMemo(
     () => transactions.filter((t) => t.type === 'investment').sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)),
     [transactions]
@@ -618,13 +638,13 @@ function InvestmentsTab() {
   const walletBalance = walletInflows - walletOutflows
 
   const handleAddWallet = async () => {
-    if (!investCat) return
     const cents = Math.round(parseFloat(walletAmt) * 100)
     if (!cents || isNaN(cents)) return
     setWalletSaving(true)
     try {
+      const cat = await getOrCreateInvestCat()
       await saveTransaction({
-        categoryId: investCat.id,
+        categoryId: cat.id,
         subcategoryId: null,
         amount: cents,
         paymentMethodId: null,
@@ -681,23 +701,22 @@ function InvestmentsTab() {
     }
     saveInvestment(inv)
 
-    if (investCat) {
-      const isOpt = (data.investment_type ?? 'stock') === 'options'
-      const cost = Math.round(data.buy_price * data.quantity * 100)
-      await saveTransaction({
-        categoryId: investCat.id,
-        subcategoryId: null,
-        amount: cost,
-        paymentMethodId: null,
-        // Options: receive premium (inflow). Stocks: spend cash (outflow).
-        description: isOpt ? `Option premium received: ${data.ticker}` : `Buy ${data.ticker}`,
-        transactionDate: data.buy_date + 'T00:00:00',
-        notes: `inv:${inv.id}:open`,
-        isNeeds: false,
-        isFixed: isOpt ? true : false,
-        type: 'investment',
-      })
-    }
+    const isOpt = (data.investment_type ?? 'stock') === 'options'
+    const cost = Math.round(data.buy_price * data.quantity * 100)
+    const cat = await getOrCreateInvestCat()
+    await saveTransaction({
+      categoryId: cat.id,
+      subcategoryId: null,
+      amount: cost,
+      paymentMethodId: null,
+      // Options: receive premium (inflow). Stocks: spend cash (outflow).
+      description: isOpt ? `Option premium received: ${data.ticker}` : `Buy ${data.ticker}`,
+      transactionDate: data.buy_date + 'T00:00:00',
+      notes: `inv:${inv.id}:open`,
+      isNeeds: false,
+      isFixed: isOpt ? true : false,
+      type: 'investment',
+    })
   }
 
   const handleEditSave = async (data: Omit<Investment, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
@@ -708,11 +727,12 @@ function InvestmentsTab() {
     setEditInv(null)
 
     // Auto-create wallet entry when closing a position
-    if (wasOpen && isNowClosed && investCat) {
+    if (wasOpen && isNowClosed) {
       const alreadyHasClose = walletEntries.some((e) => e.notes === `inv:${editInv.id}:close`)
       if (!alreadyHasClose) {
         const isOpt = (data.investment_type ?? 'stock') === 'options'
         const today = format(new Date(), 'yyyy-MM-dd')
+        const cat = await getOrCreateInvestCat()
         if (isOpt) {
           if (data.is_expired) {
             // Option expired worthless — premium already in wallet, nothing extra needed
@@ -720,7 +740,7 @@ function InvestmentsTab() {
             // Bought back — deduct buyback cost from wallet
             const buyback = Math.round(data.sell_price * data.quantity * 100)
             await saveTransaction({
-              categoryId: investCat.id, subcategoryId: null,
+              categoryId: cat.id, subcategoryId: null,
               amount: buyback, paymentMethodId: null,
               description: `Option buyback: ${data.ticker}`,
               transactionDate: today + 'T00:00:00',
@@ -732,7 +752,7 @@ function InvestmentsTab() {
           // Stock sold — add sale proceeds to wallet
           const proceeds = Math.round(data.sell_price * data.quantity * 100)
           await saveTransaction({
-            categoryId: investCat.id, subcategoryId: null,
+            categoryId: cat.id, subcategoryId: null,
             amount: proceeds, paymentMethodId: null,
             description: `Sell ${data.ticker}`,
             transactionDate: today + 'T00:00:00',
