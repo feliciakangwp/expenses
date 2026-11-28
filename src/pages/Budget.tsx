@@ -25,22 +25,21 @@ export function Budget() {
 
   const { start: monthStart, end: monthEnd } = periodToRange(year, month)
   const selectedDate = new Date(year, month - 1, 1)
+  const today = format(now, 'yyyy-MM-dd')
 
+  const isFutureMonth = year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth() + 1)
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1
   const daysInMonth = new Date(year, month, 0).getDate()
-  const daysElapsed = year === now.getFullYear() && month === now.getMonth() + 1
-    ? now.getDate()
-    : daysInMonth
-  const daysRemaining = year === now.getFullYear() && month === now.getMonth() + 1
-    ? daysInMonth - now.getDate() + 1
-    : 0
+  const daysElapsed = isFutureMonth ? 0 : isCurrentMonth ? now.getDate() : daysInMonth
+  const daysRemaining = isCurrentMonth ? daysInMonth - now.getDate() + 1 : 0
 
   const monthExpenses = useMemo(
     () => transactions.filter((t) => {
       if (t.type !== 'expense') return false
       const d = t.transaction_date.split('T')[0]
-      return d >= monthStart && d <= monthEnd
+      return d >= monthStart && d <= monthEnd && d <= today
     }),
-    [transactions, monthStart, monthEnd]
+    [transactions, monthStart, monthEnd, today]
   )
 
   const totalSpent = monthExpenses.reduce((s, t) => s + t.amount, 0)
@@ -137,7 +136,7 @@ export function Budget() {
         .filter((b) => b.category_id && b.period === 'monthly' && b.year === year && b.month === m)
         .reduce((sum, b) => sum + b.amount, 0)
       const spent = transactions
-        .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= e)
+        .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= e && t.transaction_date.split('T')[0] <= today)
         .reduce((sum, t) => sum + t.amount, 0)
       const spentDollars = spent / 100
       const budgetDollars = monthBudget > 0 ? monthBudget / 100 : null
