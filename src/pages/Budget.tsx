@@ -242,9 +242,38 @@ export function Budget() {
     return Array.from({ length: 12 }, (_, i) => {
       const m = i + 1
       const { start: s, end: e } = periodToRange(year, m)
-      const monthBudget = budgets
+
+      // Base budgets stored for this month
+      const baseBudget = budgets
         .filter((b) => b.category_id && b.period === 'monthly' && b.year === year && b.month === m)
         .reduce((sum, b) => sum + b.amount, 0)
+
+      // Recurring amounts due in this month (same bidirectional detection as the view)
+      let recurringBudget = 0
+      for (const r of recurringExpenses) {
+        if (!r.is_active) continue
+        if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
+          const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
+          let d = new Date(r.next_payment_date + 'T00:00:00')
+          const start = new Date(s + 'T00:00:00')
+          const end = new Date(e + 'T23:59:59')
+          while (d > end) d = new Date(d.getTime() - freqMs)
+          while (d >= start) d = new Date(d.getTime() - freqMs)
+          d = new Date(d.getTime() + freqMs)
+          let count = 0
+          while (d <= end) { count++; d = new Date(d.getTime() + freqMs) }
+          recurringBudget += count * r.amount
+        } else {
+          const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
+          let d = r.next_payment_date
+          while (d > e) d = retreatMonths(d, freqM)
+          while (d >= s) d = retreatMonths(d, freqM)
+          d = advanceMonths(d, freqM)
+          if (d <= e) recurringBudget += r.amount
+        }
+      }
+
+      const monthBudget = baseBudget + recurringBudget
       const cutoff = today < e ? today : e
       const spent = transactions
         .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= cutoff)
@@ -261,7 +290,7 @@ export function Budget() {
         hasBudget: budgetDollars !== null,
       }
     }).filter((d) => d.withinBudget > 0 || d.overspend > 0 || d.noBudget > 0)
-  }, [budgets, transactions, year, today])
+  }, [budgets, recurringExpenses, transactions, year, today])
 
   const overspentMonths = yearChartData.filter((d) => d.overspend > 0).length
 
@@ -475,8 +504,8 @@ export function Budget() {
             <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
               {displayCategories.map((cat) => {
                 const pct = cat.budgeted ? (cat.spent / cat.budgeted) * 100 : null
-                const isOver = pct !== null && pct >= 100
-                const isWarn = pct !== null && pct >= 75 && pct < 100
+                const isOver = pct !== null && pct > 100
+                const isWarn = pct !== null && pct >= 75 && pct <= 100
                 const barColor = isOver ? 'bg-red-500' : isWarn ? 'bg-amber-500' : 'bg-emerald-500'
                 const isEditing = editingCat === cat.id
 

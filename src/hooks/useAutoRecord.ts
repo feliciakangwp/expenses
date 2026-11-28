@@ -17,22 +17,20 @@ function advanceDate(date: string, freq: Frequency): string {
   }
 }
 
-// Runs at app level (regardless of active tab) to auto-record recurring payments due today or earlier.
-// Fires once per calendar day, guarded by localStorage.
+// Runs at app level to auto-record recurring payments due today or earlier.
+// Uses a session-scoped Set to prevent double-recording within a session.
+// Runs whenever recurringExpenses.length changes, so newly added recurring items
+// are picked up immediately even if the daily run already happened.
 export function useAutoRecord() {
   const { recurringExpenses } = useAppStore()
   const { saveTransaction, editRecurring } = useData()
   const { toast } = useToast()
-  const hasRun = useRef(false)
+  const processedIds = useRef(new Set<string>())
   const today = format(new Date(), 'yyyy-MM-dd')
 
   useEffect(() => {
     const { recurringExpenses: allRec, categories: allCats } = useAppStore.getState()
-    if (allRec.length === 0 || hasRun.current) return
-    const storageKey = 'recurring_auto_record_date'
-    if (localStorage.getItem(storageKey) === today) return
-    hasRun.current = true
-    localStorage.setItem(storageKey, today)
+    if (allRec.length === 0) return
 
     // Deactivate schedules past their end date
     const pastEnd = allRec.filter((r) => r.is_active && r.end_date && r.next_payment_date > r.end_date)
@@ -40,11 +38,18 @@ export function useAutoRecord() {
       editRecurring({ ...rec, is_active: false, updated_at: nowSGT() })
     }
 
-    // Items due today or earlier
+    // Items due today or earlier that haven't been processed this session
     const dueNow = allRec.filter(
-      (r) => r.is_active && r.next_payment_date <= today && (!r.end_date || r.next_payment_date <= r.end_date)
+      (r) =>
+        r.is_active &&
+        r.next_payment_date <= today &&
+        (!r.end_date || r.next_payment_date <= r.end_date) &&
+        !processedIds.current.has(r.id)
     )
     if (dueNow.length === 0) return
+
+    // Mark as processed before async work to prevent concurrent double-runs
+    dueNow.forEach((r) => processedIds.current.add(r.id))
 
     Promise.all(
       dueNow.map((rec) => {
