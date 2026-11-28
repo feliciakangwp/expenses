@@ -305,6 +305,7 @@ export function Home() {
 
   const handleSave = async (data: Parameters<typeof QuickExpenseEntry>[0]['onSave'] extends (d: infer D) => any ? D : never) => {
     try {
+      const txType = data.fromSavings ? 'savings' : 'expense'
       const saved = await saveTransaction({
         categoryId: data.category.id,
         subcategoryId: data.subcategoryId,
@@ -314,10 +315,10 @@ export function Home() {
         transactionDate: data.transactionDate,
         notes: '',
         isNeeds: data.isNeeds,
-        type: 'expense',
+        type: txType,
       })
       if (saved) {
-        if (data.isRecurring) {
+        if (data.isRecurring && txType === 'expense') {
           const rec: RecurringExpense = {
             id: generateId(),
             user_id: saved.user_id,
@@ -339,7 +340,7 @@ export function Home() {
           }
           saveRecurring(rec)
         }
-        toast('Expense saved', {
+        toast(data.fromSavings ? 'Savings drawdown recorded' : 'Expense saved', {
           type: 'success',
           action: {
             label: 'Undo',

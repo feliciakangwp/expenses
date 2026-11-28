@@ -20,6 +20,7 @@ interface QuickExpenseEntryProps {
     subcategoryId: string | null
     amount: number
     paymentMethodId: string | null
+    fromSavings: boolean
     description: string
     transactionDate: string
     isNeeds: boolean | null
@@ -47,6 +48,7 @@ export function QuickExpenseEntry({
   const [recurringFreq, setRecurringFreq] = useState<'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'>('monthly')
   const [recurringEndDate, setRecurringEndDate] = useState<string>('')
   const [showMore, setShowMore] = useState(true)
+  const [fromSavings, setFromSavings] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
@@ -61,7 +63,8 @@ export function QuickExpenseEntry({
         category: selectedCategory,
         subcategoryId,
         amount: cents,
-        paymentMethodId,
+        paymentMethodId: fromSavings ? null : paymentMethodId,
+        fromSavings,
         description,
         transactionDate: `${transactionDate}T${format(new Date(), 'HH:mm:ss')}`,
         isNeeds: selectedCategory.is_needs,
@@ -78,6 +81,7 @@ export function QuickExpenseEntry({
         setTransactionDate(format(new Date(), "yyyy-MM-dd"))
         setIsRecurring(false)
         setRecurringEndDate('')
+        setFromSavings(false)
         setShowMore(true)
       }, 1200)
     } finally {
@@ -136,10 +140,10 @@ export function QuickExpenseEntry({
           {visiblePaymentMethods.map((pm) => (
             <button
               key={pm.id}
-              onClick={() => setPaymentMethodId(pm.id === paymentMethodId ? null : pm.id)}
+              onClick={() => { setPaymentMethodId(pm.id === paymentMethodId ? null : pm.id); setFromSavings(false) }}
               className={cn(
                 'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
-                paymentMethodId === pm.id
+                !fromSavings && paymentMethodId === pm.id
                   ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
                   : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
               )}
@@ -147,10 +151,25 @@ export function QuickExpenseEntry({
               {pm.name}
             </button>
           ))}
+          {/* SAVINGS virtual payment method */}
+          <button
+            onClick={() => { setFromSavings(!fromSavings); setPaymentMethodId(null) }}
+            className={cn(
+              'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
+              fromSavings
+                ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-400/50'
+                : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+            )}
+          >
+            💰 Savings
+          </button>
           {visiblePaymentMethods.length === 0 && (
             <p className="text-xs text-gray-400 dark:text-gray-500 py-1">No cards added — add one in Settings</p>
           )}
         </div>
+        {fromSavings && (
+          <p className="mt-1.5 text-xs text-emerald-600 dark:text-emerald-400">This will be recorded as a savings drawdown</p>
+        )}
       </div>
 
       {/* More Details Toggle */}

@@ -38,8 +38,15 @@ const toMonthly = (amount: number, freq: string): number => {
 export function Insights() {
   const { transactions, categories, recurringExpenses, privacyMode } = useAppStore()
   const now = new Date()
-  const [activeTab, setActiveTab] = useState<'expenses' | 'savings'>('expenses')
+  const [activeTab, setActiveTab] = useState<'expenses' | 'savings'>(() => {
+    try { return (localStorage.getItem('insights-tab') as 'expenses' | 'savings') || 'expenses' } catch { return 'expenses' }
+  })
+  const setActiveTabPersist = (tab: 'expenses' | 'savings') => {
+    try { localStorage.setItem('insights-tab', tab) } catch {}
+    setActiveTab(tab)
+  }
   const [projRange, setProjRange] = useState<1 | 3 | 5 | 10>(5)
+  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear())
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [rangeMonths, setRangeMonths] = useState<RangeMonths>(1)
@@ -229,16 +236,75 @@ export function Insights() {
     })
   }, [transactions])
 
-  // Average monthly savings from last 6 complete months that have data
-  const avgMonthlySavings = useMemo(() => {
-    const pastWithData = savingsHistory.filter((m) => !m.isCurrentMonth && m.hasData).slice(-6)
-    if (pastWithData.length === 0) return null
-    return pastWithData.reduce((s, m) => s + m.actual, 0) / pastWithData.length
-  }, [savingsHistory])
+  // Monthly projection = average of all complete months where savings were positive (drawdowns excluded)
+  const monthlyProjection = useMemo(() => {
+    const today = new Date()
+    const thisMonthKey = format(startOfMonth(today), 'yyyy-MM')
+    const monthKeys = new Set(
+      transactions
+        .filter((t) => t.transaction_date.slice(0, 7) < thisMonthKey)
+        .map((t) => t.transaction_date.slice(0, 7))
+    )
+    const posMonths: number[] = []
+    for (const mk of monthKeys) {
+      const inc = transactions.filter((t) => t.type === 'income' && t.transaction_date.slice(0, 7) === mk).reduce((s, t) => s + t.amount, 0)
+      const exp = transactions.filter((t) => t.type === 'expense' && t.transaction_date.slice(0, 7) === mk).reduce((s, t) => s + t.amount, 0)
+      const inv = transactions.filter((t) => t.type === 'investment' && t.is_needs === true && t.transaction_date.slice(0, 7) === mk).reduce((s, t) => s + t.amount, 0)
+      const actual = inc - exp - inv // savings generated, without drawdowns
+      if (actual > 0) posMonths.push(actual)
+    }
+    if (posMonths.length === 0) return null
+    return posMonths.reduce((s, v) => s + v, 0) / posMonths.length
+  }, [transactions])
+
+  // Keep avgMonthlySavings as alias for projection chart backward-compat
+  const avgMonthlySavings = monthlyProjection
 
   const totalSavedToDate = useMemo(() => {
     return savingsHistory.filter((m) => !m.isCurrentMonth && m.hasData).reduce((s, m) => s + m.actual, 0)
   }, [savingsHistory])
+
+  // Years that have any transaction data (for year dropdown)
+  const availableYears = useMemo(() => {
+    const today = new Date()
+    const currentYear = today.getFullYear()
+    const years = new Set<number>([currentYear])
+    transactions.forEach((t) => {
+      const yr = parseInt(t.transaction_date.slice(0, 4))
+      if (yr >= 2020 && yr <= currentYear) years.add(yr)
+    })
+    return Array.from(years).sort((a, b) => b - a)
+  }, [transactions])
+
+  // Jan-Dec monthly data for the selected year
+  const savingsDataForYear = useMemo(() => {
+    const today = new Date()
+    const thisMonthDate = startOfMonth(today)
+    return Array.from({ length: 12 }, (_, i) => {
+      const monthNum = i + 1
+      const monthKey = `${selectedYear}-${String(monthNum).padStart(2, '0')}`
+      const monthDate = new Date(selectedYear, i, 1)
+      const isPast = monthDate < thisMonthDate
+      const isCurrentMonth = monthDate.getTime() === thisMonthDate.getTime()
+      const isFuture = !isPast && !isCurrentMonth
+
+      const income = transactions.filter((t) => t.type === 'income' && t.transaction_date.slice(0, 7) === monthKey).reduce((s, t) => s + t.amount, 0)
+      const expenses = transactions.filter((t) => t.type === 'expense' && t.transaction_date.slice(0, 7) === monthKey).reduce((s, t) => s + t.amount, 0)
+      const invDeductions = transactions.filter((t) => t.type === 'investment' && t.is_needs === true && t.transaction_date.slice(0, 7) === monthKey).reduce((s, t) => s + t.amount, 0)
+      const drawdownTxs = transactions.filter((t) => t.type === 'savings' && t.transaction_date.slice(0, 7) === monthKey)
+      const drawdownTotal = drawdownTxs.reduce((s, t) => s + t.amount, 0)
+      const actual = income - expenses - invDeductions
+      const net = actual - drawdownTotal
+      const hasData = income > 0 || expenses > 0 || invDeductions > 0 || drawdownTotal > 0
+      return { monthNum, monthKey, shortLabel: format(new Date(selectedYear, i, 1), 'MMM'), isPast, isCurrentMonth, isFuture, income, expenses, invDeductions, drawdownTxs, drawdownTotal, actual, net, hasData }
+    })
+  }, [transactions, selectedYear])
+
+  const ytdSavings = useMemo(() => {
+    return savingsDataForYear.filter((m) => m.isPast || m.isCurrentMonth).reduce((s, m) => s + m.net, 0)
+  }, [savingsDataForYear])
+
+  const fiveYearProjection = monthlyProjection !== null ? monthlyProjection * 60 : null
 
   // Projection data — adapts to 1yr (monthly) / 3yr / 5yr / 10yr (yearly)
   const projectionData = useMemo(() => {
@@ -290,8 +356,6 @@ export function Insights() {
     })
   }, [savingsHistory, avgMonthlySavings, projRange])
 
-  const currentMonthData = savingsHistory[savingsHistory.length - 1]
-
   // ────────────────────────────────────────────────────────────────────────
 
   return (
@@ -302,7 +366,7 @@ export function Insights() {
       <div className="px-5 mb-3">
         <div className="flex rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-1">
           <button
-            onClick={() => setActiveTab('expenses')}
+            onClick={() => setActiveTabPersist('expenses')}
             className={cn(
               'flex-1 rounded-lg py-2 text-sm font-semibold transition-all',
               activeTab === 'expenses'
@@ -313,7 +377,7 @@ export function Insights() {
             Expenses
           </button>
           <button
-            onClick={() => setActiveTab('savings')}
+            onClick={() => setActiveTabPersist('savings')}
             className={cn(
               'flex-1 rounded-lg py-2 text-sm font-semibold transition-all',
               activeTab === 'savings'
@@ -684,110 +748,132 @@ export function Insights() {
 
       {/* ── SAVINGS TAB ──────────────────────────────────────────────────── */}
       {activeTab === 'savings' && (
-        <div className="px-5 flex flex-col gap-4 pb-8 md:grid md:grid-cols-2">
+        <div className="px-5 flex flex-col gap-4 pb-8">
 
-          {/* Summary stats */}
-          <div className="grid grid-cols-2 gap-3 md:col-span-2">
-            <Card className="p-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Avg monthly savings</p>
-              {avgMonthlySavings !== null ? (
-                <>
-                  <div className={cn('text-xl font-bold', avgMonthlySavings >= 0 ? 'text-emerald-600' : 'text-red-500')}>
-                    {privacyMode ? '••••' : `${avgMonthlySavings >= 0 ? '+' : '-'}$${Math.abs(avgMonthlySavings / 100).toFixed(0)}`}
-                  </div>
-                  <p className="text-[10px] text-gray-400 mt-0.5">last 6 months avg</p>
-                </>
-              ) : (
-                <p className="text-sm text-gray-400 mt-1">No data yet</p>
-              )}
+          {/* Year selector */}
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-gray-800 dark:text-gray-200">Monthly Savings</h2>
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(Number(e.target.value))}
+              className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 outline-none focus:ring-2 focus:ring-primary-500/50"
+            >
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>{yr}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Summary stats — 3 cards */}
+          <div className="grid grid-cols-3 gap-2">
+            <Card className="p-3">
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">YTD {selectedYear}</p>
+              <div className={cn('text-base font-bold leading-tight', ytdSavings >= 0 ? 'text-emerald-600' : 'text-red-500')}>
+                {privacyMode ? '••••' : `${ytdSavings >= 0 ? '+' : ''}$${Math.abs(ytdSavings / 100).toFixed(0)}`}
+              </div>
             </Card>
-            <Card className="p-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">This month so far</p>
-              {currentMonthData.hasData ? (
-                <div className={cn('text-xl font-bold', currentMonthData.actual >= 0 ? 'text-emerald-600' : 'text-red-500')}>
-                  {privacyMode ? '••••' : `${currentMonthData.actual >= 0 ? '+' : '-'}$${Math.abs(currentMonthData.actual / 100).toFixed(0)}`}
+            <Card className="p-3">
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">Monthly avg</p>
+              {monthlyProjection !== null ? (
+                <div className="text-base font-bold leading-tight text-emerald-600">
+                  {privacyMode ? '••••' : `+$${(monthlyProjection / 100).toFixed(0)}`}
                 </div>
               ) : (
-                <p className="text-sm text-gray-400 mt-1">No data</p>
+                <div className="text-sm text-gray-400 mt-0.5">—</div>
+              )}
+            </Card>
+            <Card className="p-3">
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">5yr projection</p>
+              {fiveYearProjection !== null ? (
+                <div className="text-base font-bold leading-tight text-emerald-600">
+                  {privacyMode ? '••••' : fmtK(Math.round(fiveYearProjection))}
+                </div>
+              ) : (
+                <div className="text-sm text-gray-400 mt-0.5">—</div>
               )}
             </Card>
           </div>
 
           {/* Monthly savings table */}
-          <Card className="md:col-span-2 overflow-hidden">
-            <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Monthly Savings</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Actual = income − expenses · Projected = 6-month average</p>
-            </div>
-
+          <Card className="overflow-hidden">
             {/* Table header */}
-            <div className="grid grid-cols-3 px-4 py-2 bg-gray-50 dark:bg-gray-800/50">
+            <div className="grid grid-cols-3 px-4 py-2 bg-gray-50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800">
               <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Month</span>
               <span className="text-xs font-medium text-gray-500 dark:text-gray-400 text-right">Projected</span>
               <span className="text-xs font-medium text-gray-500 dark:text-gray-400 text-right">Actual</span>
             </div>
 
             <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
-              {/* Newest first — current month first, then past 12 */}
-              {[...savingsHistory].reverse().map((m) => {
-                const proj = avgMonthlySavings
-                const isPositive = m.actual >= 0
-                const projPositive = proj !== null && proj >= 0
-                const beat = proj !== null && m.hasData && !m.isCurrentMonth && m.actual > proj
-
+              {savingsDataForYear.map((m) => {
+                const proj = monthlyProjection
+                const beat = proj !== null && m.hasData && !m.isCurrentMonth && !m.isFuture && m.actual > proj
                 return (
-                  <div key={m.monthKey} className={cn('grid grid-cols-3 items-center px-4 py-3', m.isCurrentMonth && 'bg-primary-50/40 dark:bg-primary-900/10')}>
-                    <div>
-                      <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{m.label}</span>
-                      {m.isCurrentMonth && (
-                        <span className="ml-1.5 text-[10px] font-semibold text-primary-600 dark:text-primary-400 bg-primary-100 dark:bg-primary-900/30 px-1.5 py-0.5 rounded-full">Now</span>
-                      )}
-                    </div>
+                  <div key={m.monthKey} className={cn(m.isCurrentMonth && 'bg-primary-50/40 dark:bg-primary-900/10', m.isFuture && 'opacity-40')}>
+                    <div className="grid grid-cols-3 items-center px-4 py-3">
+                      <div>
+                        <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{m.shortLabel}</span>
+                        {m.isCurrentMonth && (
+                          <span className="ml-1.5 text-[10px] font-semibold text-primary-600 dark:text-primary-400 bg-primary-100 dark:bg-primary-900/30 px-1.5 py-0.5 rounded-full">Now</span>
+                        )}
+                      </div>
 
-                    <div className="text-right">
-                      {proj !== null ? (
-                        <span className={cn('text-sm font-medium', projPositive ? 'text-emerald-600' : 'text-red-500')}>
-                          {privacyMode ? '••••' : `${projPositive ? '+' : ''}$${(proj / 100).toFixed(0)}`}
-                        </span>
-                      ) : (
-                        <span className="text-sm text-gray-400">—</span>
-                      )}
-                    </div>
-
-                    <div className="text-right flex items-center justify-end gap-1.5">
-                      {m.hasData ? (
-                        <>
-                          <span className={cn('text-sm font-medium', isPositive ? 'text-emerald-600' : 'text-red-500')}>
-                            {privacyMode ? '••••' : `${isPositive ? '+' : ''}$${(m.actual / 100).toFixed(0)}`}
+                      <div className="text-right">
+                        {proj !== null ? (
+                          <span className="text-sm font-medium text-emerald-600">
+                            {privacyMode ? '••••' : `+$${(proj / 100).toFixed(0)}`}
                           </span>
-                          {!m.isCurrentMonth && proj !== null && (
-                            beat
-                              ? <TrendingUp size={12} className="text-emerald-500 flex-shrink-0" />
-                              : <TrendingDown size={12} className="text-red-400 flex-shrink-0" />
-                          )}
-                          {m.isCurrentMonth && (
-                            <span className="text-[10px] text-gray-400">so far</span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-sm text-gray-400">—</span>
-                      )}
+                        ) : (
+                          <span className="text-sm text-gray-400">—</span>
+                        )}
+                      </div>
+
+                      <div className="text-right flex items-center justify-end gap-1">
+                        {m.isFuture ? (
+                          <span className="text-sm text-gray-300 dark:text-gray-600">—</span>
+                        ) : m.hasData ? (
+                          <>
+                            <span className={cn('text-sm font-medium', m.net >= 0 ? 'text-emerald-600' : 'text-red-500')}>
+                              {privacyMode ? '••••' : `${m.net >= 0 ? '+' : ''}$${Math.abs(m.net / 100).toFixed(0)}`}
+                            </span>
+                            {!m.isCurrentMonth && proj !== null && (
+                              beat
+                                ? <TrendingUp size={12} className="text-emerald-500 flex-shrink-0" />
+                                : <TrendingDown size={12} className="text-red-400 flex-shrink-0" />
+                            )}
+                            {m.isCurrentMonth && <span className="text-[10px] text-gray-400">so far</span>}
+                          </>
+                        ) : (
+                          <span className="text-sm text-gray-400">—</span>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Drawdown sub-rows */}
+                    {m.drawdownTotal > 0 && (
+                      <div className="px-4 pb-2 -mt-1 flex flex-col gap-0.5">
+                        {m.drawdownTxs.map((d) => (
+                          <div key={d.id} className="flex items-center gap-1.5 text-xs text-orange-600 dark:text-orange-400">
+                            <span className="text-orange-400">↳</span>
+                            <span>Drawdown: {privacyMode ? '••••' : `-$${(d.amount / 100).toFixed(0)}`}</span>
+                            {d.description && <span className="text-gray-400 truncate max-w-[120px]">({d.description})</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )
               })}
             </div>
           </Card>
 
-          {/* Savings Projection */}
+          {/* Savings Projection chart */}
           {avgMonthlySavings !== null && (
-            <Card className="p-4 md:col-span-2">
+            <Card className="p-4">
               <div className="flex items-start justify-between mb-4 gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Savings Projection</h3>
-                  <p className="text-xs text-gray-400 mt-0.5">avg {privacyMode ? '••••' : `$${(avgMonthlySavings / 100).toFixed(0)}`}/mo</p>
+                  <p className="text-xs text-gray-400 mt-0.5">avg {privacyMode ? '••••' : `$${(avgMonthlySavings / 100).toFixed(0)}`}/mo (positive months)</p>
                 </div>
-                {/* Range selector */}
                 <div className="flex gap-1 rounded-xl bg-gray-100 dark:bg-gray-800 p-1">
                   {([1, 3, 5, 10] as const).map((r) => (
                     <button
@@ -804,17 +890,14 @@ export function Insights() {
                 </div>
               </div>
 
-              {/* Cumulative total */}
               {projectionData.length > 0 && (() => {
                 const last = projectionData.at(-1)!
-                const total = 'cumulative' in last ? last.cumulative : (last as { cumulative: number }).cumulative
+                const total = last.cumulative
                 const isPos = total >= 0
                 return (
                   <div className="mb-4 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/30 px-4 py-3 flex items-center justify-between">
                     <div>
-                      <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                        Total in {projRange} year{projRange > 1 ? 's' : ''}
-                      </p>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">Total in {projRange} year{projRange > 1 ? 's' : ''}</p>
                       <p className="text-xs text-emerald-600 dark:text-emerald-500">at current savings rate</p>
                     </div>
                     <span className={cn('text-xl font-bold', isPos ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500')}>
@@ -824,17 +907,12 @@ export function Insights() {
                 )
               })()}
 
-              {/* Chart */}
               {projRange === 1 ? (
-                // Monthly bars for 1-year view
                 <ResponsiveContainer width="100%" height={200}>
                   <BarChart data={projectionData as any[]} margin={{ top: 10, right: 0, left: -10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                    <YAxis
-                      tick={{ fontSize: 10 }} tickLine={false} axisLine={false}
-                      tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v >= 0 ? v : `-${Math.abs(v)}`}`}
-                    />
+                    <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v >= 0 ? v : `-${Math.abs(v)}`}`} />
                     <Tooltip
                       content={({ active, payload, label }) => {
                         if (!active || !payload?.length) return null
@@ -842,9 +920,7 @@ export function Insights() {
                         return (
                           <div className="bg-white dark:bg-gray-900 rounded-xl p-3 shadow-lg border border-gray-100 dark:border-gray-800">
                             <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">{label}</p>
-                            <p className="text-xs text-gray-500">
-                              {d.isActual ? 'Actual' : 'Projected'}: <span className={cn('font-medium', d.savings >= 0 ? 'text-emerald-600' : 'text-red-500')}>{privacyMode ? '••••' : fmtK(Math.round(d.savings * 100))}</span>
-                            </p>
+                            <p className="text-xs text-gray-500">{d.isActual ? 'Actual' : 'Projected'}: <span className={cn('font-medium', d.savings >= 0 ? 'text-emerald-600' : 'text-red-500')}>{privacyMode ? '••••' : fmtK(Math.round(d.savings * 100))}</span></p>
                             <p className="text-xs text-gray-400 mt-0.5">Running total: {privacyMode ? '••••' : fmtK(Math.round(d.cumulative * 100))}</p>
                           </div>
                         )
@@ -858,15 +934,11 @@ export function Insights() {
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                // Cumulative bars for 3/5/10yr view
                 <ResponsiveContainer width="100%" height={200}>
                   <BarChart data={projectionData as any[]} margin={{ top: 10, right: 0, left: -10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
                     <XAxis dataKey="year" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                    <YAxis
-                      tick={{ fontSize: 10 }} tickLine={false} axisLine={false}
-                      tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
-                    />
+                    <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
                     <Tooltip
                       content={({ active, payload, label }) => {
                         if (!active || !payload?.length) return null
@@ -885,10 +957,9 @@ export function Insights() {
                 </ResponsiveContainer>
               )}
 
-              {/* Breakdown row */}
-              <div className={cn('mt-4 grid gap-2', projRange === 1 ? 'grid-cols-6 md:grid-cols-12' : projRange === 3 ? 'grid-cols-3' : projRange === 5 ? 'grid-cols-5' : 'grid-cols-5')}>
+              <div className={cn('mt-4 grid gap-2', projRange === 3 ? 'grid-cols-3' : projRange === 5 ? 'grid-cols-5' : projRange === 10 ? 'grid-cols-5' : 'grid-cols-6')}>
                 {(projRange === 1
-                  ? (projectionData as Array<{ label: string; cumulative: number }>).filter((_, i) => i % (projRange === 1 ? 2 : 1) === 1)
+                  ? (projectionData as Array<{ label: string; cumulative: number }>).filter((_, i) => i % 2 === 1)
                   : projectionData
                 ).map((item) => {
                   const key = 'label' in item ? item.label : (item as { year: string }).year
@@ -907,8 +978,8 @@ export function Insights() {
           )}
 
           {/* Empty state */}
-          {!savingsHistory.some((m) => m.hasData) && (
-            <Card className="md:col-span-2 p-8 text-center">
+          {!savingsDataForYear.some((m) => m.hasData) && monthlyProjection === null && (
+            <Card className="p-8 text-center">
               <TrendingUp size={32} className="text-gray-300 dark:text-gray-600 mx-auto mb-3" />
               <p className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">No data yet</p>
               <p className="text-xs text-gray-400">Record income and expenses to see your savings here.</p>
