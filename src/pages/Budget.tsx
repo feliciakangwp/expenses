@@ -245,8 +245,9 @@ export function Budget() {
       const monthBudget = budgets
         .filter((b) => b.category_id && b.period === 'monthly' && b.year === year && b.month === m)
         .reduce((sum, b) => sum + b.amount, 0)
+      const cutoff = today < e ? today : e
       const spent = transactions
-        .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= e)
+        .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= cutoff)
         .reduce((sum, t) => sum + t.amount, 0)
       const spentDollars = spent / 100
       const budgetDollars = monthBudget > 0 ? monthBudget / 100 : null
@@ -260,7 +261,7 @@ export function Budget() {
         hasBudget: budgetDollars !== null,
       }
     }).filter((d) => d.withinBudget > 0 || d.overspend > 0 || d.noBudget > 0)
-  }, [budgets, transactions, year])
+  }, [budgets, transactions, year, today])
 
   const overspentMonths = yearChartData.filter((d) => d.overspend > 0).length
 
