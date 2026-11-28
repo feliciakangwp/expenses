@@ -1291,7 +1291,7 @@ export function Transactions() {
           amount: selectedTx.amount,
           currency: selectedTx.currency,
           category_id: selectedTx.category_id,
-          subcategory_id: selectedTx.subcategory_id ?? null,
+          subcategory_id: null,
           payment_method_id: txData.payment_method_id !== undefined ? txData.payment_method_id : selectedTx.payment_method_id,
           frequency: freq,
           next_payment_date: advanceDate(txDate, freq),
@@ -1336,7 +1336,8 @@ export function Transactions() {
       setTxEditMode(false)
       toast('Transaction updated', { type: 'success' })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to update transaction'
+      console.error('handleEditTx error:', err)
+      const msg = (err as { message?: string })?.message ?? 'Failed to update transaction'
       toast(msg, { type: 'error' })
     }
   }
