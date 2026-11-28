@@ -97,19 +97,26 @@ function RecurringWidget() {
 
   // Recurring transactions that have no matching schedule entry
   const scheduledIds = useMemo(() => new Set(recurringExpenses.map((r) => r.id)), [recurringExpenses])
+  // Key by category+amount to detect transactions already covered by an existing schedule
+  const scheduledKeys = useMemo(
+    () => new Set(recurringExpenses.map((r) => `${r.category_id}:${r.amount}`)),
+    [recurringExpenses]
+  )
   const unlinked = useMemo(() => {
     const seen = new Set<string>()
     const result: (typeof transactions)[0][] = []
     for (const tx of transactions) {
       if (!tx.is_recurring) continue
       if (tx.recurring_expense_id && scheduledIds.has(tx.recurring_expense_id)) continue
-      const key = tx.recurring_expense_id ?? `${tx.category_id}:${tx.description ?? ''}`
+      // Skip if already represented by an existing schedule (same category + amount)
+      if (scheduledKeys.has(`${tx.category_id}:${tx.amount}`)) continue
+      const key = `${tx.category_id}:${tx.description ?? ''}`
       if (seen.has(key)) continue
       seen.add(key)
       result.push(tx)
     }
     return result
-  }, [transactions, scheduledIds])
+  }, [transactions, scheduledIds, scheduledKeys])
 
   if (recurringExpenses.length === 0 && unlinked.length === 0) return null
 

@@ -78,6 +78,8 @@ function EditTransactionForm({
         recurringFrequency: recurringFreq,
         recurringEndDate: recurringEndDate || null,
       })
+    } catch {
+      // Error is handled and toasted inside onSave (handleEditTx)
     } finally {
       setSaving(false)
     }
@@ -1277,61 +1279,66 @@ export function Transactions() {
     const isNowRecurring = txData.is_recurring ?? wasRecurring
     let recurringExpenseId = selectedTx.recurring_expense_id
 
-    // Turning recurring ON — create a new RecurringExpense
-    if (!wasRecurring && isNowRecurring && !recurringExpenseId) {
-      const freq = recurringFrequency ?? 'monthly'
-      const txDate = (txData.transaction_date ?? selectedTx.transaction_date).split('T')[0]
-      const rec: RecurringExpense = {
-        id: generateId(),
-        user_id: selectedTx.user_id,
-        name: (txData.description ?? selectedTx.description) || selectedTx.category?.name || 'Recurring',
-        amount: selectedTx.amount,
-        currency: selectedTx.currency,
-        category_id: selectedTx.category_id,
-        subcategory_id: selectedTx.subcategory_id ?? null,
-        payment_method_id: txData.payment_method_id !== undefined ? txData.payment_method_id : selectedTx.payment_method_id,
-        frequency: freq,
-        next_payment_date: advanceDate(txDate, freq),
-        end_date: recurringEndDate,
-        is_active: true,
-        auto_record: false,
-        notes: null,
-        created_at: nowSGT(),
-        updated_at: nowSGT(),
-        category: selectedTx.category,
+    try {
+      // Turning recurring ON — create a new RecurringExpense
+      if (!wasRecurring && isNowRecurring && !recurringExpenseId) {
+        const freq = recurringFrequency ?? 'monthly'
+        const txDate = (txData.transaction_date ?? selectedTx.transaction_date).split('T')[0]
+        const rec: RecurringExpense = {
+          id: generateId(),
+          user_id: selectedTx.user_id,
+          name: (txData.description ?? selectedTx.description) || selectedTx.category?.name || 'Recurring',
+          amount: selectedTx.amount,
+          currency: selectedTx.currency,
+          category_id: selectedTx.category_id,
+          subcategory_id: selectedTx.subcategory_id ?? null,
+          payment_method_id: txData.payment_method_id !== undefined ? txData.payment_method_id : selectedTx.payment_method_id,
+          frequency: freq,
+          next_payment_date: advanceDate(txDate, freq),
+          end_date: recurringEndDate,
+          is_active: true,
+          auto_record: false,
+          notes: null,
+          created_at: nowSGT(),
+          updated_at: nowSGT(),
+          category: selectedTx.category,
+        }
+        await saveRecurring(rec)
+        recurringExpenseId = rec.id
       }
-      await saveRecurring(rec)
-      recurringExpenseId = rec.id
-    }
 
-    // Turning recurring OFF — deactivate existing
-    if (wasRecurring && !isNowRecurring && selectedTx.recurring_expense_id) {
-      const existing = recurringExpenses.find((r) => r.id === selectedTx.recurring_expense_id)
-      if (existing) await editRecurring({ ...existing, is_active: false, updated_at: nowSGT() })
-      recurringExpenseId = null
-    }
+      // Turning recurring OFF — deactivate existing
+      if (wasRecurring && !isNowRecurring && selectedTx.recurring_expense_id) {
+        const existing = recurringExpenses.find((r) => r.id === selectedTx.recurring_expense_id)
+        if (existing) await editRecurring({ ...existing, is_active: false, updated_at: nowSGT() })
+        recurringExpenseId = null
+      }
 
-    // Still recurring — update frequency or end_date if changed
-    if (wasRecurring && isNowRecurring && selectedTx.recurring_expense_id) {
-      const existing = recurringExpenses.find((r) => r.id === selectedTx.recurring_expense_id)
-      if (existing) {
-        const freqChanged = recurringFrequency && recurringFrequency !== existing.frequency
-        const endDateChanged = recurringEndDate !== (existing.end_date ?? '')
-        if (freqChanged || endDateChanged) {
-          await editRecurring({
-            ...existing,
-            frequency: recurringFrequency ?? existing.frequency,
-            end_date: recurringEndDate,
-            updated_at: nowSGT(),
-          })
+      // Still recurring — update frequency or end_date if changed
+      if (wasRecurring && isNowRecurring && selectedTx.recurring_expense_id) {
+        const existing = recurringExpenses.find((r) => r.id === selectedTx.recurring_expense_id)
+        if (existing) {
+          const freqChanged = recurringFrequency && recurringFrequency !== existing.frequency
+          const endDateChanged = recurringEndDate !== (existing.end_date ?? '')
+          if (freqChanged || endDateChanged) {
+            await editRecurring({
+              ...existing,
+              frequency: recurringFrequency ?? existing.frequency,
+              end_date: recurringEndDate,
+              updated_at: nowSGT(),
+            })
+          }
         }
       }
-    }
 
-    await editTransaction(selectedTx.id, { ...txData, recurring_expense_id: recurringExpenseId })
-    setSelectedTx(null)
-    setTxEditMode(false)
-    toast('Transaction updated', { type: 'success' })
+      await editTransaction(selectedTx.id, { ...txData, recurring_expense_id: recurringExpenseId })
+      setSelectedTx(null)
+      setTxEditMode(false)
+      toast('Transaction updated', { type: 'success' })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update transaction'
+      toast(msg, { type: 'error' })
+    }
   }
 
   const handleStopRecurring = async () => {
