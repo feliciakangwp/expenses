@@ -40,11 +40,14 @@ function RecurringWidget() {
   const today = format(new Date(), 'yyyy-MM-dd')
   const hasAutoRecorded = useRef(false)
 
-  // Auto-record items due today or earlier — runs once data has loaded
+  // Auto-record items due today or earlier — runs once per day (guarded via localStorage)
   useEffect(() => {
     const { recurringExpenses: allRec, categories: allCats } = useAppStore.getState()
     if (allRec.length === 0 || hasAutoRecorded.current) return
+    const storageKey = 'recurring_auto_record_date'
+    if (localStorage.getItem(storageKey) === today) return
     hasAutoRecorded.current = true
+    localStorage.setItem(storageKey, today)
 
     // Deactivate schedules past their end date
     const pastEnd = allRec.filter((r) => r.is_active && r.end_date && r.next_payment_date > r.end_date)
