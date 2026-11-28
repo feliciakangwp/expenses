@@ -15,7 +15,7 @@ const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct'
 
 export function Budget() {
   const { transactions, budgets, categories, recurringExpenses } = useAppStore()
-  const { saveCategoryBudget } = useData()
+  const { saveCategoryBudget, deleteCategoryBudget } = useData()
 
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
@@ -226,27 +226,47 @@ export function Budget() {
   }
 
   const saveEdit = async (catId: string) => {
-    const amount = Math.round(parseFloat(editValue) * 100)
-    if (amount <= 0) { setEditingCat(null); setEditValue(''); return }
+    const parsed = parseFloat(editValue)
+    if (isNaN(parsed) || parsed < 0) { setEditingCat(null); setEditValue(''); return }
+    const amount = Math.round(parsed * 100)
 
     const oldAmount = catBudgetMap.get(catId) ?? null
-    await saveCategoryBudget(year, month, catId, amount)
 
-    // Cascade: propagate base amount to future months that haven't been manually customised.
-    // Recurring is added on top at display time, so only the base carries forward.
-    let y = year, m = month
-    for (let i = 0; i < 12; i++) {
-      m += 1
-      if (m > 12) { m = 1; y += 1 }
-      const future = budgets.find(
-        (b) => b.category_id === catId && b.period === 'monthly' && b.year === y && b.month === m
-      )
-      if (future === undefined) {
-        await saveCategoryBudget(y, m, catId, amount)
-      } else if (future.amount === (oldAmount ?? -1)) {
-        await saveCategoryBudget(y, m, catId, amount)
-      } else {
-        break
+    if (amount === 0) {
+      // 0 means "clear base" — delete this month and cascade-delete future months that matched
+      await deleteCategoryBudget(year, month, catId)
+      let y = year, m = month
+      for (let i = 0; i < 12; i++) {
+        m += 1
+        if (m > 12) { m = 1; y += 1 }
+        const future = budgets.find(
+          (b) => b.category_id === catId && b.period === 'monthly' && b.year === y && b.month === m
+        )
+        if (future === undefined) break
+        if (future.amount === (oldAmount ?? -1)) {
+          await deleteCategoryBudget(y, m, catId)
+        } else {
+          break
+        }
+      }
+    } else {
+      await saveCategoryBudget(year, month, catId, amount)
+
+      // Cascade: propagate base amount to future months that haven't been manually customised.
+      let y = year, m = month
+      for (let i = 0; i < 12; i++) {
+        m += 1
+        if (m > 12) { m = 1; y += 1 }
+        const future = budgets.find(
+          (b) => b.category_id === catId && b.period === 'monthly' && b.year === y && b.month === m
+        )
+        if (future === undefined) {
+          await saveCategoryBudget(y, m, catId, amount)
+        } else if (future.amount === (oldAmount ?? -1)) {
+          await saveCategoryBudget(y, m, catId, amount)
+        } else {
+          break
+        }
       }
     }
 

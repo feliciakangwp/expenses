@@ -283,6 +283,21 @@ export function useData() {
     [isDemoMode, user]
   )
 
+  const deleteCategoryBudget = useCallback(
+    async (year: number, month: number, categoryId: string): Promise<void> => {
+      const store = useAppStore.getState()
+      store.removeCategoryBudget(year, month, categoryId)
+      if (isDemoMode) return
+      await supabase.from('budgets').delete()
+        .eq('user_id', user!.id)
+        .eq('category_id', categoryId)
+        .eq('period', 'monthly')
+        .eq('year', year)
+        .eq('month', month)
+    },
+    [isDemoMode, user]
+  )
+
   // Investments — optimistic: update store first so UI responds immediately
   const saveInvestment = useCallback(
     async (inv: Investment): Promise<void> => {
@@ -404,7 +419,7 @@ export function useData() {
     saveTransaction, editTransaction, removeTransaction, restoreTransaction,
     saveCategory, editCategory, deleteCategory,
     savePaymentMethod, deletePaymentMethod,
-    saveBudget, saveCategoryBudget,
+    saveBudget, saveCategoryBudget, deleteCategoryBudget,
     saveInvestment, editInvestment, deleteInvestment,
     saveRecurring, editRecurring, deleteRecurring,
     savePreferences,

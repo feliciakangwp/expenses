@@ -44,6 +44,7 @@ interface AppState {
   setBudgets: (b: Budget[]) => void
   setBudgetForMonth: (year: number, month: number, amount: number) => void
   setCategoryBudget: (year: number, month: number, categoryId: string, amount: number) => void
+  removeCategoryBudget: (year: number, month: number, categoryId: string) => void
   setInvestments: (invs: Investment[]) => void
   addInvestment: (inv: Investment) => void
   updateInvestment: (inv: Investment) => void
@@ -151,6 +152,12 @@ export const useAppStore = create<AppState>()(
             }],
           }
         }),
+      removeCategoryBudget: (year, month, categoryId) =>
+        set((s) => ({
+          budgets: s.budgets.filter(
+            (b) => !(b.category_id === categoryId && b.period === 'monthly' && b.year === year && b.month === month)
+          ),
+        })),
       setPreferences: (preferences) => set({ preferences }),
       setPrivacyMode: (privacyMode) => set({ privacyMode }),
       setTheme: (theme) => set({ theme }),
