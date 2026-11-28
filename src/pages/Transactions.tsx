@@ -611,7 +611,11 @@ function InvestmentsTab() {
     () => transactions.filter((t) => t.type === 'investment').sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)),
     [transactions]
   )
-  const walletBalance = walletEntries.reduce((s, t) => s + t.amount, 0)
+  // is_fixed === false → wallet outflow (stock buy, option buyback)
+  // is_fixed !== false (true or null) → wallet inflow (deposit, option premium, stock sale)
+  const walletInflows = walletEntries.filter((e) => e.is_fixed !== false).reduce((s, e) => s + e.amount, 0)
+  const walletOutflows = walletEntries.filter((e) => e.is_fixed === false).reduce((s, e) => s + e.amount, 0)
+  const walletBalance = walletInflows - walletOutflows
 
   const handleAddWallet = async () => {
     if (!investCat) return
@@ -667,20 +671,77 @@ function InvestmentsTab() {
     return copy
   }, [open, sort])
 
-  const handleAddSave = (data: Omit<Investment, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
-    saveInvestment({
+  const handleAddSave = async (data: Omit<Investment, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
+    const inv: Investment = {
       ...data,
       id: generateId(),
       user_id: isDemoMode ? 'demo-user' : (user?.id ?? 'demo-user'),
       created_at: nowSGT(),
       updated_at: nowSGT(),
-    })
+    }
+    saveInvestment(inv)
+
+    if (investCat) {
+      const isOpt = (data.investment_type ?? 'stock') === 'options'
+      const cost = Math.round(data.buy_price * data.quantity * 100)
+      await saveTransaction({
+        categoryId: investCat.id,
+        subcategoryId: null,
+        amount: cost,
+        paymentMethodId: null,
+        // Options: receive premium (inflow). Stocks: spend cash (outflow).
+        description: isOpt ? `Option premium received: ${data.ticker}` : `Buy ${data.ticker}`,
+        transactionDate: data.buy_date + 'T00:00:00',
+        notes: `inv:${inv.id}:open`,
+        isNeeds: false,
+        isFixed: isOpt ? true : false,
+        type: 'investment',
+      })
+    }
   }
 
-  const handleEditSave = (data: Omit<Investment, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
+  const handleEditSave = async (data: Omit<Investment, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
     if (!editInv) return
+    const wasOpen = editInv.sell_price === null && !editInv.is_expired
+    const isNowClosed = data.sell_price !== null || data.is_expired
     editInvestment({ ...editInv, ...data, updated_at: nowSGT() })
     setEditInv(null)
+
+    // Auto-create wallet entry when closing a position
+    if (wasOpen && isNowClosed && investCat) {
+      const alreadyHasClose = walletEntries.some((e) => e.notes === `inv:${editInv.id}:close`)
+      if (!alreadyHasClose) {
+        const isOpt = (data.investment_type ?? 'stock') === 'options'
+        const today = format(new Date(), 'yyyy-MM-dd')
+        if (isOpt) {
+          if (data.is_expired) {
+            // Option expired worthless — premium already in wallet, nothing extra needed
+          } else if (data.sell_price) {
+            // Bought back — deduct buyback cost from wallet
+            const buyback = Math.round(data.sell_price * data.quantity * 100)
+            await saveTransaction({
+              categoryId: investCat.id, subcategoryId: null,
+              amount: buyback, paymentMethodId: null,
+              description: `Option buyback: ${data.ticker}`,
+              transactionDate: today + 'T00:00:00',
+              notes: `inv:${editInv.id}:close`,
+              isNeeds: false, isFixed: false, type: 'investment',
+            })
+          }
+        } else if (data.sell_price) {
+          // Stock sold — add sale proceeds to wallet
+          const proceeds = Math.round(data.sell_price * data.quantity * 100)
+          await saveTransaction({
+            categoryId: investCat.id, subcategoryId: null,
+            amount: proceeds, paymentMethodId: null,
+            description: `Sell ${data.ticker}`,
+            transactionDate: today + 'T00:00:00',
+            notes: `inv:${editInv.id}:close`,
+            isNeeds: false, isFixed: true, type: 'investment',
+          })
+        }
+      }
+    }
   }
 
   const handleDelete = () => {
@@ -697,8 +758,8 @@ function InvestmentsTab() {
       <div className="px-4 py-3 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
         <div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5">Investment Wallet</p>
-          <p className="text-xl font-bold text-gray-900 dark:text-gray-50">
-            ${(walletBalance / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <p className={`text-xl font-bold ${walletBalance < 0 ? 'text-red-500' : 'text-gray-900 dark:text-gray-50'}`}>
+            {walletBalance < 0 ? '-' : ''}${Math.abs(walletBalance / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
         </div>
         <button
@@ -711,38 +772,49 @@ function InvestmentsTab() {
       </div>
       {walletEntries.length > 0 ? (
         <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
-          {walletEntries.slice(0, 5).map((e) => (
-            <div key={e.id} className="flex items-center gap-3 px-4 py-2.5">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{e.description || 'Investment deposit'}</p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <p className="text-xs text-gray-400">{e.transaction_date.slice(0, 10)}</p>
-                  {e.is_needs && (
-                    <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-1.5 py-0.5 rounded-full">
-                      Deducted from savings
-                    </span>
+          {walletEntries.slice(0, 8).map((e) => {
+            const isAuto = e.notes?.startsWith('inv:')
+            const isOutflow = e.is_fixed === false
+            return (
+              <div key={e.id} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{e.description || 'Investment deposit'}</p>
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <p className="text-xs text-gray-400">{e.transaction_date.slice(0, 10)}</p>
+                    {isAuto && (
+                      <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/20 px-1.5 py-0.5 rounded-full">
+                        Auto
+                      </span>
+                    )}
+                    {!isAuto && e.is_needs && (
+                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-1.5 py-0.5 rounded-full">
+                        From savings
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <p className={`text-sm font-semibold ${isOutflow ? 'text-red-500' : 'text-emerald-600'}`}>
+                    {isOutflow ? '-' : '+'}${(e.amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                  {!isAuto && (
+                    <button
+                      onClick={() => setWalletDeleteId(e.id)}
+                      className="p-1 rounded-lg text-gray-300 dark:text-gray-600 hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">
-                  +${(e.amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-                <button
-                  onClick={() => setWalletDeleteId(e.id)}
-                  className="p-1 rounded-lg text-gray-300 dark:text-gray-600 hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            </div>
-          ))}
-          {walletEntries.length > 5 && (
-            <p className="text-xs text-gray-400 text-center py-2">{walletEntries.length - 5} more entries</p>
+            )
+          })}
+          {walletEntries.length > 8 && (
+            <p className="text-xs text-gray-400 text-center py-2">{walletEntries.length - 8} more entries</p>
           )}
         </div>
       ) : (
-        <p className="text-xs text-gray-400 text-center py-4">No deposits yet — tap Add to put money in your wallet</p>
+        <p className="text-xs text-gray-400 text-center py-4">No entries yet — tap Add to deposit cash into your wallet</p>
       )}
     </div>
   )
@@ -789,20 +861,29 @@ function InvestmentsTab() {
     <div className="px-5 flex flex-col gap-4 pb-8">
       {WalletCard}
       {/* Summary */}
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          { label: 'Open', value: totalOpen, red: false },
-          { label: 'Closed P&L', value: totalClosedPnl, red: totalClosedPnl < 0 },
-          { label: 'Total', value: totalInvestment, red: totalInvestment < 0 },
-        ].map(({ label, value, red }) => (
-          <Card key={label} className="p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label}</p>
-            <p className={`text-sm font-bold ${red ? 'text-red-500' : 'text-gray-900 dark:text-gray-50'}`}>
-              {value < 0 ? '-' : ''}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </p>
-          </Card>
-        ))}
-      </div>
+      {(() => {
+        const inWallet = walletBalance / 100
+        const inStocks = totalOpen
+        const total = inWallet + inStocks
+        const pnl = totalClosedPnl
+        return (
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: 'Total (Stocks + Wallet)', value: total, red: total < 0 },
+              { label: 'In Stocks', value: inStocks, red: false },
+              { label: 'In Wallet', value: inWallet, red: inWallet < 0 },
+              { label: 'Closed P&L', value: pnl, red: pnl < 0, green: pnl > 0 },
+            ].map(({ label, value, red, green }) => (
+              <Card key={label} className="p-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label}</p>
+                <p className={`text-sm font-bold ${red ? 'text-red-500' : green ? 'text-emerald-600' : 'text-gray-900 dark:text-gray-50'}`}>
+                  {value < 0 ? '-' : value > 0 && green ? '+' : ''}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+              </Card>
+            ))}
+          </div>
+        )
+      })()}
 
       {/* Add + Sort */}
       <div className="flex items-center justify-between">

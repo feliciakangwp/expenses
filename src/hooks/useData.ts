@@ -71,6 +71,7 @@ export function useData() {
       transactionDate: string
       notes: string
       isNeeds: boolean | null
+      isFixed?: boolean | null
       type?: Transaction['type']
       isRecurring?: boolean
       recurringExpenseId?: string | null
@@ -90,7 +91,7 @@ export function useData() {
         merchant: data.merchant ?? null,
         payment_method_id: data.paymentMethodId,
         is_needs: data.isNeeds,
-        is_fixed: null,
+        is_fixed: data.isFixed ?? null,
         is_recurring: data.isRecurring ?? false,
         recurring_expense_id: data.recurringExpenseId ?? null,
         notes: data.notes || null,
