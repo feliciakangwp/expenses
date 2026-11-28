@@ -33,7 +33,8 @@ export function Budget() {
   const daysElapsed = isFutureMonth ? 0 : isCurrentMonth ? now.getDate() : daysInMonth
   const daysRemaining = isCurrentMonth ? daysInMonth - now.getDate() + 1 : 0
 
-  const monthExpenses = useMemo(
+  // Paid = transactions with a date that has already passed
+  const paidExpenses = useMemo(
     () => transactions.filter((t) => {
       if (t.type !== 'expense') return false
       const d = t.transaction_date.split('T')[0]
@@ -42,10 +43,48 @@ export function Budget() {
     [transactions, monthStart, monthEnd, today]
   )
 
-  const totalSpent = monthExpenses.reduce((s, t) => s + t.amount, 0)
+  // Upcoming = pre-recorded transactions dated in the future within this month
+  const upcomingExpenses = useMemo(
+    () => transactions.filter((t) => {
+      if (t.type !== 'expense') return false
+      const d = t.transaction_date.split('T')[0]
+      return d >= monthStart && d <= monthEnd && d > today
+    }),
+    [transactions, monthStart, monthEnd, today]
+  )
+
+  // All month expenses = paid + upcoming (used for category breakdowns)
+  const monthExpenses = useMemo(
+    () => [...paidExpenses, ...upcomingExpenses],
+    [paidExpenses, upcomingExpenses]
+  )
+
+  const totalSpent = paidExpenses.reduce((s, t) => s + t.amount, 0)
+  const totalUpcoming = upcomingExpenses.reduce((s, t) => s + t.amount, 0)
+  const totalCommitted = totalSpent + totalUpcoming
+
+  // Projection is based on past spending pace only
   const projectedSpend = daysElapsed > 0 ? (totalSpent / daysElapsed) * daysInMonth : 0
 
-  // Per-category spending for this month
+  // Per-category paid amounts
+  const paidByCat = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const t of paidExpenses) {
+      if (t.category_id) map.set(t.category_id, (map.get(t.category_id) ?? 0) + t.amount)
+    }
+    return map
+  }, [paidExpenses])
+
+  // Per-category upcoming amounts (pre-recorded future transactions)
+  const upcomingByCat = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const t of upcomingExpenses) {
+      if (t.category_id) map.set(t.category_id, (map.get(t.category_id) ?? 0) + t.amount)
+    }
+    return map
+  }, [upcomingExpenses])
+
+  // Keep spendByCat as the combined committed total for compatibility
   const spendByCat = useMemo(() => {
     const map = new Map<string, number>()
     for (const t of monthExpenses) {
@@ -79,17 +118,27 @@ export function Budget() {
     }
   }, [year, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Active recurring expenses due in the viewed month, summed by category
+  // IDs of recurring expenses already recorded as transactions this month (paid or upcoming)
+  const recordedRecurringIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const t of monthExpenses) {
+      if (t.recurring_expense_id) ids.add(t.recurring_expense_id)
+    }
+    return ids
+  }, [monthExpenses])
+
+  // Active recurring due this month that haven't been pre-recorded as a transaction yet
   const recurringDueByCat = useMemo(() => {
     const map = new Map<string, number>()
     for (const r of recurringExpenses) {
       if (!r.is_active) continue
+      if (recordedRecurringIds.has(r.id)) continue // already shows as upcoming transaction
       if (r.next_payment_date >= monthStart && r.next_payment_date <= monthEnd) {
         map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
       }
     }
     return map
-  }, [recurringExpenses, monthStart, monthEnd])
+  }, [recurringExpenses, monthStart, monthEnd, recordedRecurringIds])
 
   // Categories to display: has a budget OR has spending OR has a recurring due this month
   const displayCategories = useMemo(() => {
@@ -99,13 +148,18 @@ export function Budget() {
       .map((c) => {
         const baseBudget = catBudgetMap.get(c.id) ?? null
         const recurringDue = recurringDueByCat.get(c.id) ?? 0
-        // Effective budget = stored budget + any recurring due this month
+        const paid = paidByCat.get(c.id) ?? 0
+        const upcoming = upcomingByCat.get(c.id) ?? 0
+        const committed = paid + upcoming
+        // Effective budget = stored budget + unrecorded recurring due this month
         const effectiveBudget = baseBudget !== null
           ? baseBudget + recurringDue
           : recurringDue > 0 ? recurringDue : null
         return {
           ...c,
-          spent: spendByCat.get(c.id) ?? 0,
+          spent: committed,       // "spent" = committed (paid + upcoming) for bar calculations
+          paid,                   // already paid portion
+          upcoming,               // pre-recorded upcoming portion
           budgeted: effectiveBudget,
           baseBudget,
           recurringDue,
@@ -117,18 +171,20 @@ export function Budget() {
         if (aOver !== bOver) return aOver ? -1 : 1
         return b.spent - a.spent
       })
-  }, [categories, catBudgetMap, spendByCat, recurringDueByCat])
+  }, [categories, catBudgetMap, spendByCat, paidByCat, upcomingByCat, recurringDueByCat])
 
-  // Totals — sum effective budgets across all display categories
+  // Totals — sum effective budgets; use committed (paid + upcoming) for progress
   const totalBudgeted = displayCategories.reduce((s, c) => s + (c.budgeted ?? 0), 0)
   const budgetedCatSpend = displayCategories
     .filter((c) => c.budgeted !== null)
     .reduce((s, c) => s + c.spent, 0)
-  const unbudgetedSpend = totalSpent - budgetedCatSpend
+  const unbudgetedSpend = totalCommitted - budgetedCatSpend
   const overspentCats = displayCategories.filter((c) => c.budgeted !== null && c.spent > c.budgeted)
-  const overallPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0
-  const overallBarColor = overallPct >= 100 ? 'bg-red-500' : overallPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
-  const overallStatusColor = overallPct >= 100 ? 'text-red-500' : overallPct >= 75 ? 'text-amber-500' : 'text-emerald-600'
+  const overallCommittedPct = totalBudgeted > 0 ? (totalCommitted / totalBudgeted) * 100 : 0
+  const overallPaidPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0
+  // Colour based on committed (paid + upcoming)
+  const overallBarColor = overallCommittedPct >= 100 ? 'bg-red-500' : overallCommittedPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+  const overallStatusColor = overallCommittedPct >= 100 ? 'text-red-500' : overallCommittedPct >= 75 ? 'text-amber-500' : 'text-emerald-600'
 
   const startEdit = (catId: string, current: number | null) => {
     setEditingCat(catId)
@@ -202,31 +258,42 @@ export function Budget() {
               <>
                 <div className="mb-3">
                   <div className="flex justify-between mb-1.5 text-xs text-gray-500">
-                    <span>Total spent</span>
+                    <span>Committed</span>
                     <div className="flex items-center gap-1">
-                      <AmountDisplay cents={totalSpent} size="sm" />
+                      <AmountDisplay cents={totalCommitted} size="sm" />
                       <span>/</span>
                       <AmountDisplay cents={totalBudgeted} size="sm" color="muted" />
                     </div>
                   </div>
-                  <div className="h-2.5 w-full rounded-full bg-gray-100 dark:bg-gray-800">
+                  {/* Two-segment bar: paid (solid) + upcoming (lighter) */}
+                  <div className="h-2.5 w-full rounded-full bg-gray-100 dark:bg-gray-800 relative overflow-hidden">
                     <div
-                      className={cn('h-2.5 rounded-full transition-all', overallBarColor)}
-                      style={{ width: `${Math.min(100, overallPct)}%` }}
+                      className={cn('absolute left-0 top-0 h-2.5 transition-all', overallBarColor)}
+                      style={{ width: `${Math.min(100, overallPaidPct)}%` }}
+                    />
+                    <div
+                      className="absolute top-0 h-2.5 bg-violet-300 dark:bg-violet-600 transition-all"
+                      style={{ left: `${Math.min(100, overallPaidPct)}%`, width: `${Math.min(100 - Math.min(100, overallPaidPct), overallCommittedPct - overallPaidPct)}%` }}
                     />
                   </div>
                   <div className="flex justify-between mt-1.5">
                     <span className={cn('text-xs font-medium', overallStatusColor)}>
-                      {overallPct >= 100 ? `${(overallPct - 100).toFixed(0)}% over budget` : `${overallPct.toFixed(0)}% used`}
+                      {overallCommittedPct >= 100 ? `${(overallCommittedPct - 100).toFixed(0)}% over budget` : `${overallCommittedPct.toFixed(0)}% committed`}
                     </span>
-                    {totalBudgeted > totalSpent ? (
+                    {totalBudgeted > totalCommitted ? (
                       <span className="text-xs text-gray-400">
-                        <AmountDisplay cents={totalBudgeted - totalSpent} size="sm" color="muted" /> left
+                        <AmountDisplay cents={totalBudgeted - totalCommitted} size="sm" color="muted" /> left
                       </span>
                     ) : (
                       <span className="text-xs text-red-400">Over budget</span>
                     )}
                   </div>
+                  {totalUpcoming > 0 && (
+                    <div className="flex items-center gap-3 mt-2 text-[10px] text-gray-400">
+                      <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-emerald-500" /> Paid <AmountDisplay cents={totalSpent} size="sm" color="muted" /></span>
+                      <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-violet-300 dark:bg-violet-600" /> Upcoming <AmountDisplay cents={totalUpcoming} size="sm" color="muted" /></span>
+                    </div>
+                  )}
                 </div>
 
                 {overspentCats.length > 0 && (
@@ -447,14 +514,32 @@ export function Budget() {
                           </p>
                         )}
 
+                        {/* Upcoming pre-recorded badge */}
+                        {cat.upcoming > 0 && (
+                          <p className="text-[10px] text-violet-400 dark:text-violet-500 mb-1">
+                            ↑ ${(cat.upcoming / 100).toFixed(0)} upcoming (not yet paid)
+                          </p>
+                        )}
+
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800">
-                            {pct !== null && (
-                              <div
-                                className={cn('h-1.5 rounded-full transition-all', barColor)}
-                                style={{ width: `${Math.min(100, pct)}%` }}
-                              />
-                            )}
+                          {/* Two-segment bar: paid (solid) + upcoming (lighter) */}
+                          <div className="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 relative overflow-hidden">
+                            {pct !== null && cat.budgeted !== null && (() => {
+                              const paidPct = (cat.paid / cat.budgeted) * 100
+                              const upcomingPct = (cat.upcoming / cat.budgeted) * 100
+                              return (
+                                <>
+                                  <div
+                                    className={cn('absolute left-0 top-0 h-1.5 transition-all', barColor)}
+                                    style={{ width: `${Math.min(100, paidPct)}%` }}
+                                  />
+                                  <div
+                                    className="absolute top-0 h-1.5 bg-violet-300 dark:bg-violet-600 transition-all"
+                                    style={{ left: `${Math.min(100, paidPct)}%`, width: `${Math.min(100 - Math.min(100, paidPct), upcomingPct)}%` }}
+                                  />
+                                </>
+                              )
+                            })()}
                           </div>
                           <div className="text-right flex-shrink-0">
                             {cat.budgeted !== null ? (
