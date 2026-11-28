@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Plus, Pencil, Target, X, Check, AlertTriangle } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts'
 import { useAppStore } from '@/store/app'
@@ -127,36 +127,20 @@ export function Budget() {
     return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
   }
 
-  // Sum all recurring amounts for a category due in a given month (all frequencies).
-  // Weekly/biweekly: count every occurrence that falls within the month.
-  // Monthly/quarterly/annual: advance next_payment_date to find the occurrence, if any.
-  const computeRecurringForCatMonth = useCallback((catId: string, y: number, m: number): number => {
-    const mStart = `${y}-${String(m).padStart(2, '0')}-01`
-    const mEnd = `${y}-${String(m).padStart(2, '0')}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
-    let total = 0
-    for (const r of recurringExpenses) {
-      if (!r.is_active || r.category_id !== catId) continue
-      if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
-        const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
-        let d = new Date(r.next_payment_date + 'T00:00:00')
-        const start = new Date(mStart + 'T00:00:00')
-        const end = new Date(mEnd + 'T23:59:59')
-        while (d < start) d = new Date(d.getTime() + freqMs)
-        while (d <= end) { total += r.amount; d = new Date(d.getTime() + freqMs) }
-      } else {
-        const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
-        let d = r.next_payment_date
-        while (d < mStart) d = advanceMonths(d, freqM)
-        if (d <= mEnd) total += r.amount
-      }
-    }
-    return total
-  }, [recurringExpenses])
+  // Retreat a YYYY-MM-DD date string backward by n calendar months
+  const retreatMonths = (date: string, n: number): string => {
+    const [y, mo, d] = date.split('-').map(Number)
+    let newM = mo - n, newY = y
+    while (newM <= 0) { newM += 12; newY-- }
+    const maxDay = new Date(newY, newM, 0).getDate()
+    return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
+  }
 
   // All active recurring amounts due in the viewed month, grouped by category.
-  // Includes every frequency: weekly and biweekly (summed across all occurrences in the month),
-  // plus monthly, quarterly and annual (one occurrence each if due this month).
-  // This is the system-auto portion that gets added on top of any manually set base budget.
+  // Searches bidirectionally from next_payment_date so payments that have already
+  // been recorded (advancing next_payment_date past the viewed month) are still counted.
+  // Weekly/biweekly: sums every occurrence within the month.
+  // Monthly/quarterly/annual: one occurrence if that month is a due month.
   const recurringDueByCat = useMemo(() => {
     const map = new Map<string, number>()
     for (const r of recurringExpenses) {
@@ -166,14 +150,24 @@ export function Budget() {
         let d = new Date(r.next_payment_date + 'T00:00:00')
         const start = new Date(monthStart + 'T00:00:00')
         const end = new Date(monthEnd + 'T23:59:59')
-        while (d < start) d = new Date(d.getTime() + freqMs)
+        // Retreat to on or before monthEnd (handles next_payment_date already past the month)
+        while (d > end) d = new Date(d.getTime() - freqMs)
+        // Retreat to before monthStart to align the sequence
+        while (d >= start) d = new Date(d.getTime() - freqMs)
+        // Count all occurrences in [start, end]
+        d = new Date(d.getTime() + freqMs)
         let count = 0
         while (d <= end) { count++; d = new Date(d.getTime() + freqMs) }
         if (count > 0) map.set(r.category_id, (map.get(r.category_id) ?? 0) + count * r.amount)
       } else {
         const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
         let d = r.next_payment_date
-        while (d < monthStart) d = advanceMonths(d, freqM)
+        // Retreat to on or before monthEnd (handles next_payment_date past the month)
+        while (d > monthEnd) d = retreatMonths(d, freqM)
+        // Retreat to before monthStart
+        while (d >= monthStart) d = retreatMonths(d, freqM)
+        // Advance one period — this is the occurrence that would fall in the month if due
+        d = advanceMonths(d, freqM)
         if (d <= monthEnd) map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
       }
     }
