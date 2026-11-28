@@ -39,6 +39,7 @@ export function Insights() {
   const { transactions, categories, recurringExpenses, privacyMode } = useAppStore()
   const now = new Date()
   const [activeTab, setActiveTab] = useState<'expenses' | 'savings'>('expenses')
+  const [projRange, setProjRange] = useState<1 | 3 | 5 | 10>(5)
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [rangeMonths, setRangeMonths] = useState<RangeMonths>(1)
@@ -217,10 +218,14 @@ export function Insights() {
       const monthExpenses = transactions
         .filter((t) => t.type === 'expense' && t.transaction_date.slice(0, 7) === monthKey)
         .reduce((s, t) => s + t.amount, 0)
-      const actual = monthIncome - monthExpenses
-      const hasData = monthIncome > 0 || monthExpenses > 0
+      // Investment wallet deposits marked "deduct from savings" reduce the savings figure
+      const monthInvestments = transactions
+        .filter((t) => t.type === 'investment' && t.is_needs === true && t.transaction_date.slice(0, 7) === monthKey)
+        .reduce((s, t) => s + t.amount, 0)
+      const actual = monthIncome - monthExpenses - monthInvestments
+      const hasData = monthIncome > 0 || monthExpenses > 0 || monthInvestments > 0
 
-      return { monthKey, label: format(monthDate, 'MMM yyyy'), actual, income: monthIncome, expenses: monthExpenses, hasData, isCurrentMonth }
+      return { monthKey, label: format(monthDate, 'MMM yyyy'), actual, income: monthIncome, expenses: monthExpenses, investments: monthInvestments, hasData, isCurrentMonth }
     })
   }, [transactions])
 
@@ -235,29 +240,55 @@ export function Insights() {
     return savingsHistory.filter((m) => !m.isCurrentMonth && m.hasData).reduce((s, m) => s + m.actual, 0)
   }, [savingsHistory])
 
-  // 5-year cumulative projection
-  const fiveYearProjection = useMemo(() => {
+  // Projection data — adapts to 1yr (monthly) / 3yr / 5yr / 10yr (yearly)
+  const projectionData = useMemo(() => {
     if (avgMonthlySavings === null) return []
     const today = new Date()
     const currentYear = today.getFullYear()
     const currentMonth = today.getMonth() + 1
 
+    if (projRange === 1) {
+      // Monthly bars Jan–Dec of current year
+      let cumulative = 0
+      return Array.from({ length: 12 }, (_, i) => {
+        const monthNum = i + 1
+        const monthKey = `${currentYear}-${String(monthNum).padStart(2, '0')}`
+        const monthData = savingsHistory.find((m) => m.monthKey === monthKey)
+        let savings: number
+        let isActual: boolean
+        if (monthNum < currentMonth && monthData?.hasData) {
+          savings = monthData.actual
+          isActual = true
+        } else if (monthNum === currentMonth) {
+          savings = monthData?.hasData ? monthData.actual : 0
+          isActual = true
+        } else {
+          savings = avgMonthlySavings
+          isActual = false
+        }
+        cumulative += savings
+        return { label: format(new Date(currentYear, i, 1), 'MMM'), savings: savings / 100, cumulative: cumulative / 100, isActual }
+      })
+    }
+
+    // Year-by-year for 3yr / 5yr / 10yr
     let cumulative = 0
-    return Array.from({ length: 5 }, (_, y) => {
+    return Array.from({ length: projRange }, (_, y) => {
       const yr = currentYear + y
       let annual: number
       if (y === 0) {
-        const pastThisYear = savingsHistory.filter((m) => !m.isCurrentMonth && m.monthKey.startsWith(`${yr}`))
-        const actualThisYear = pastThisYear.reduce((s, m) => s + m.actual, 0)
-        const remainingMonths = 12 - currentMonth + 1 // current + future months this year
-        annual = actualThisYear + remainingMonths * avgMonthlySavings
+        const pastThisYear = savingsHistory.filter((m) => !m.isCurrentMonth && m.monthKey.startsWith(`${yr}`) && m.hasData)
+        const actualPast = pastThisYear.reduce((s, m) => s + m.actual, 0)
+        const currentSoFar = savingsHistory.find((m) => m.isCurrentMonth)?.actual ?? 0
+        const futureMonths = 12 - currentMonth // months after current month
+        annual = actualPast + currentSoFar + futureMonths * avgMonthlySavings
       } else {
         annual = avgMonthlySavings * 12
       }
       cumulative += annual
       return { year: `${yr}`, annual: annual / 100, cumulative: cumulative / 100 }
     })
-  }, [savingsHistory, avgMonthlySavings])
+  }, [savingsHistory, avgMonthlySavings, projRange])
 
   const currentMonthData = savingsHistory[savingsHistory.length - 1]
 
@@ -748,65 +779,129 @@ export function Insights() {
             </div>
           </Card>
 
-          {/* 5-year projection */}
-          {fiveYearProjection.length > 0 && (
+          {/* Savings Projection */}
+          {avgMonthlySavings !== null && (
             <Card className="p-4 md:col-span-2">
-              <div className="mb-4">
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">5-Year Savings Projection</h3>
-                <p className="text-xs text-gray-400 mt-0.5">Based on your avg monthly savings of {avgMonthlySavings !== null ? (privacyMode ? '••••/mo' : `$${(avgMonthlySavings / 100).toFixed(0)}/mo`) : '—'}</p>
-              </div>
-
-              {/* Cumulative total at year 5 */}
-              <div className="mb-4 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/30 px-4 py-3 flex items-center justify-between">
+              <div className="flex items-start justify-between mb-4 gap-3">
                 <div>
-                  <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">Total in 5 years</p>
-                  <p className="text-xs text-emerald-600 dark:text-emerald-500">at current savings rate</p>
+                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Savings Projection</h3>
+                  <p className="text-xs text-gray-400 mt-0.5">avg {privacyMode ? '••••' : `$${(avgMonthlySavings / 100).toFixed(0)}`}/mo</p>
                 </div>
-                <span className={cn('text-xl font-bold', (fiveYearProjection.at(-1)?.cumulative ?? 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500')}>
-                  {privacyMode ? '••••' : fmtK(Math.round((fiveYearProjection.at(-1)?.cumulative ?? 0) * 100))}
-                </span>
+                {/* Range selector */}
+                <div className="flex gap-1 rounded-xl bg-gray-100 dark:bg-gray-800 p-1">
+                  {([1, 3, 5, 10] as const).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => setProjRange(r)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1 text-xs font-semibold transition-all',
+                        projRange === r ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-50 shadow-sm' : 'text-gray-500 dark:text-gray-400'
+                      )}
+                    >
+                      {r}yr
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {/* Year-by-year bars */}
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={fiveYearProjection} margin={{ top: 10, right: 0, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
-                  <XAxis dataKey="year" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
-                  />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (!active || !payload?.length) return null
-                      const d = payload[0]?.payload
-                      if (!d) return null
-                      return (
-                        <div className="bg-white dark:bg-gray-900 rounded-xl p-3 shadow-lg border border-gray-100 dark:border-gray-800">
-                          <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">{label}</p>
-                          <p className="text-xs text-gray-500">Annual savings: <span className="font-medium text-gray-700 dark:text-gray-300">{privacyMode ? '••••' : fmtK(Math.round(d.annual * 100))}</span></p>
-                          <p className="text-xs text-emerald-600 font-medium">Cumulative: {privacyMode ? '••••' : fmtK(Math.round(d.cumulative * 100))}</p>
-                        </div>
-                      )
-                    }}
-                  />
-                  <Bar dataKey="cumulative" fill="#10b981" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-
-              {/* Year-by-year breakdown */}
-              <div className="mt-4 grid grid-cols-5 gap-2">
-                {fiveYearProjection.map((y) => (
-                  <div key={y.year} className="text-center">
-                    <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{y.year}</p>
-                    <p className={cn('text-xs font-medium mt-0.5', y.cumulative >= 0 ? 'text-emerald-600' : 'text-red-500')}>
-                      {privacyMode ? '••' : fmtK(Math.round(y.cumulative * 100))}
-                    </p>
-                    <p className="text-[10px] text-gray-400">cumulative</p>
+              {/* Cumulative total */}
+              {projectionData.length > 0 && (() => {
+                const last = projectionData.at(-1)!
+                const total = 'cumulative' in last ? last.cumulative : (last as { cumulative: number }).cumulative
+                const isPos = total >= 0
+                return (
+                  <div className="mb-4 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/30 px-4 py-3 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                        Total in {projRange} year{projRange > 1 ? 's' : ''}
+                      </p>
+                      <p className="text-xs text-emerald-600 dark:text-emerald-500">at current savings rate</p>
+                    </div>
+                    <span className={cn('text-xl font-bold', isPos ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500')}>
+                      {privacyMode ? '••••' : fmtK(Math.round(total * 100))}
+                    </span>
                   </div>
-                ))}
+                )
+              })()}
+
+              {/* Chart */}
+              {projRange === 1 ? (
+                // Monthly bars for 1-year view
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={projectionData as any[]} margin={{ top: 10, right: 0, left: -10, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+                    <YAxis
+                      tick={{ fontSize: 10 }} tickLine={false} axisLine={false}
+                      tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v >= 0 ? v : `-${Math.abs(v)}`}`}
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }) => {
+                        if (!active || !payload?.length) return null
+                        const d = payload[0]?.payload as { savings: number; cumulative: number; isActual: boolean }
+                        return (
+                          <div className="bg-white dark:bg-gray-900 rounded-xl p-3 shadow-lg border border-gray-100 dark:border-gray-800">
+                            <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">{label}</p>
+                            <p className="text-xs text-gray-500">
+                              {d.isActual ? 'Actual' : 'Projected'}: <span className={cn('font-medium', d.savings >= 0 ? 'text-emerald-600' : 'text-red-500')}>{privacyMode ? '••••' : fmtK(Math.round(d.savings * 100))}</span>
+                            </p>
+                            <p className="text-xs text-gray-400 mt-0.5">Running total: {privacyMode ? '••••' : fmtK(Math.round(d.cumulative * 100))}</p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Bar dataKey="savings" radius={[4, 4, 0, 0]}>
+                      {(projectionData as Array<{ isActual: boolean; savings: number }>).map((entry, i) => (
+                        <Cell key={i} fill={entry.savings >= 0 ? (entry.isActual ? '#10b981' : '#6ee7b7') : (entry.isActual ? '#ef4444' : '#fca5a5')} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                // Cumulative bars for 3/5/10yr view
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={projectionData as any[]} margin={{ top: 10, right: 0, left: -10, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+                    <XAxis dataKey="year" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                    <YAxis
+                      tick={{ fontSize: 10 }} tickLine={false} axisLine={false}
+                      tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }) => {
+                        if (!active || !payload?.length) return null
+                        const d = payload[0]?.payload as { annual: number; cumulative: number }
+                        return (
+                          <div className="bg-white dark:bg-gray-900 rounded-xl p-3 shadow-lg border border-gray-100 dark:border-gray-800">
+                            <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">{label}</p>
+                            <p className="text-xs text-gray-500">Annual: <span className="font-medium text-gray-700 dark:text-gray-300">{privacyMode ? '••••' : fmtK(Math.round(d.annual * 100))}</span></p>
+                            <p className="text-xs text-emerald-600 font-medium">Cumulative: {privacyMode ? '••••' : fmtK(Math.round(d.cumulative * 100))}</p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Bar dataKey="cumulative" fill="#10b981" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+
+              {/* Breakdown row */}
+              <div className={cn('mt-4 grid gap-2', projRange === 1 ? 'grid-cols-6 md:grid-cols-12' : projRange === 3 ? 'grid-cols-3' : projRange === 5 ? 'grid-cols-5' : 'grid-cols-5')}>
+                {(projRange === 1
+                  ? (projectionData as Array<{ label: string; cumulative: number }>).filter((_, i) => i % (projRange === 1 ? 2 : 1) === 1)
+                  : projectionData
+                ).map((item) => {
+                  const key = 'label' in item ? item.label : (item as { year: string }).year
+                  const cumulative = item.cumulative
+                  return (
+                    <div key={key} className="text-center">
+                      <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{key}</p>
+                      <p className={cn('text-xs font-medium mt-0.5', cumulative >= 0 ? 'text-emerald-600' : 'text-red-500')}>
+                        {privacyMode ? '••' : fmtK(Math.round(cumulative * 100))}
+                      </p>
+                    </div>
+                  )
+                })}
               </div>
             </Card>
           )}

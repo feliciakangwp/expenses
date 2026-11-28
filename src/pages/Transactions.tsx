@@ -590,12 +590,55 @@ function AddInvestmentSheet({
 // ─── Investments Tab ──────────────────────────────────────────────────────────
 
 function InvestmentsTab() {
-  const { investments, user, isDemoMode } = useAppStore()
-  const { saveInvestment, editInvestment, deleteInvestment } = useData()
+  const { investments, transactions, categories, user, isDemoMode } = useAppStore()
+  const { saveInvestment, editInvestment, deleteInvestment, saveTransaction, removeTransaction } = useData()
   const [addOpen, setAddOpen] = useState(false)
   const [editInv, setEditInv] = useState<Investment | null>(null)
   const [sort, setSort] = useState<InvSort>('newest')
   const [closedExpanded, setClosedExpanded] = useState(false)
+
+  // ── Investment Wallet ──
+  const [walletOpen, setWalletOpen] = useState(false)
+  const [walletAmt, setWalletAmt] = useState('')
+  const [walletDesc, setWalletDesc] = useState('')
+  const [walletDate, setWalletDate] = useState(format(new Date(), 'yyyy-MM-dd'))
+  const [walletDeduct, setWalletDeduct] = useState(true)
+  const [walletSaving, setWalletSaving] = useState(false)
+  const [walletDeleteId, setWalletDeleteId] = useState<string | null>(null)
+
+  const investCat = useMemo(() => categories.find((c) => c.transaction_type === 'investment'), [categories])
+  const walletEntries = useMemo(
+    () => transactions.filter((t) => t.type === 'investment').sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)),
+    [transactions]
+  )
+  const walletBalance = walletEntries.reduce((s, t) => s + t.amount, 0)
+
+  const handleAddWallet = async () => {
+    if (!investCat) return
+    const cents = Math.round(parseFloat(walletAmt) * 100)
+    if (!cents || isNaN(cents)) return
+    setWalletSaving(true)
+    try {
+      await saveTransaction({
+        categoryId: investCat.id,
+        subcategoryId: null,
+        amount: cents,
+        paymentMethodId: null,
+        description: walletDesc.trim() || 'Investment deposit',
+        transactionDate: walletDate + 'T00:00:00',
+        notes: '',
+        isNeeds: walletDeduct,
+        type: 'investment',
+      })
+      setWalletAmt('')
+      setWalletDesc('')
+      setWalletDate(format(new Date(), 'yyyy-MM-dd'))
+      setWalletDeduct(true)
+      setWalletOpen(false)
+    } finally {
+      setWalletSaving(false)
+    }
+  }
 
   const isClosedPosition = (i: Investment) => {
     if ((i.investment_type ?? 'stock') === 'options') return i.is_expired || i.sell_price !== null
@@ -648,25 +691,103 @@ function InvestmentsTab() {
 
   const daysOpen = (buyDate: string) => differenceInDays(new Date(), parseISO(buyDate))
 
+  // Wallet card — shown always
+  const WalletCard = (
+    <div className="rounded-2xl bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
+      <div className="px-4 py-3 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
+        <div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5">Investment Wallet</p>
+          <p className="text-xl font-bold text-gray-900 dark:text-gray-50">
+            ${(walletBalance / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+        </div>
+        <button
+          onClick={() => setWalletOpen(true)}
+          className="flex items-center gap-1 rounded-xl bg-primary-600 text-white px-3 py-1.5 text-xs font-medium"
+        >
+          <Plus size={12} />
+          Add
+        </button>
+      </div>
+      {walletEntries.length > 0 ? (
+        <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
+          {walletEntries.slice(0, 5).map((e) => (
+            <div key={e.id} className="flex items-center gap-3 px-4 py-2.5">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{e.description || 'Investment deposit'}</p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <p className="text-xs text-gray-400">{e.transaction_date.slice(0, 10)}</p>
+                  {e.is_needs && (
+                    <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-1.5 py-0.5 rounded-full">
+                      Deducted from savings
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">
+                  +${(e.amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+                <button
+                  onClick={() => setWalletDeleteId(e.id)}
+                  className="p-1 rounded-lg text-gray-300 dark:text-gray-600 hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          ))}
+          {walletEntries.length > 5 && (
+            <p className="text-xs text-gray-400 text-center py-2">{walletEntries.length - 5} more entries</p>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-gray-400 text-center py-4">No deposits yet — tap Add to put money in your wallet</p>
+      )}
+    </div>
+  )
+
   if (investments.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center px-8">
-        <div className="w-14 h-14 rounded-2xl bg-primary-50 dark:bg-primary-900/20 flex items-center justify-center mb-4">
-          <TrendingUp size={24} className="text-primary-500" />
+      <div className="px-5 flex flex-col gap-4 pb-8">
+        {WalletCard}
+        <div className="flex flex-col items-center justify-center py-12 text-center px-8">
+          <div className="w-14 h-14 rounded-2xl bg-primary-50 dark:bg-primary-900/20 flex items-center justify-center mb-4">
+            <TrendingUp size={24} className="text-primary-500" />
+          </div>
+          <p className="text-gray-600 dark:text-gray-400 font-medium mb-1">No stock positions yet</p>
+          <p className="text-sm text-gray-400 dark:text-gray-500 mb-6">Track your stock positions and P&L</p>
+          <Button size="sm" onClick={() => setAddOpen(true)} className="gap-1.5">
+            <Plus size={14} />
+            Add Position
+          </Button>
         </div>
-        <p className="text-gray-600 dark:text-gray-400 font-medium mb-1">No investments yet</p>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mb-6">Track your stock positions and P&L</p>
-        <Button size="sm" onClick={() => setAddOpen(true)} className="gap-1.5">
-          <Plus size={14} />
-          Add Position
-        </Button>
         <AddInvestmentSheet open={addOpen} onClose={() => setAddOpen(false)} onSave={handleAddSave} />
+        <Sheet open={walletOpen} onClose={() => setWalletOpen(false)} title="Add to Wallet">
+          <WalletForm
+            amt={walletAmt} setAmt={setWalletAmt}
+            desc={walletDesc} setDesc={setWalletDesc}
+            date={walletDate} setDate={setWalletDate}
+            deduct={walletDeduct} setDeduct={setWalletDeduct}
+            saving={walletSaving} onSave={handleAddWallet} onCancel={() => setWalletOpen(false)}
+          />
+        </Sheet>
+        <Sheet open={!!walletDeleteId} onClose={() => setWalletDeleteId(null)} title="Delete Entry">
+          <div className="px-5 py-4 flex flex-col gap-4">
+            <p className="text-sm text-gray-600 dark:text-gray-400">Remove this wallet entry?</p>
+            <div className="flex gap-3">
+              <Button variant="secondary" className="flex-1" onClick={() => setWalletDeleteId(null)}>Cancel</Button>
+              <Button variant="danger" className="flex-1" onClick={() => { if (walletDeleteId) { removeTransaction(walletDeleteId); setWalletDeleteId(null) } }}>Delete</Button>
+            </div>
+          </div>
+        </Sheet>
       </div>
     )
   }
 
   return (
     <div className="px-5 flex flex-col gap-4 pb-8">
+      {WalletCard}
       {/* Summary */}
       <div className="grid grid-cols-3 gap-2">
         {[
@@ -831,6 +952,92 @@ function InvestmentsTab() {
           onDelete={handleDelete}
         />
       )}
+      <Sheet open={walletOpen} onClose={() => setWalletOpen(false)} title="Add to Wallet">
+        <WalletForm
+          amt={walletAmt} setAmt={setWalletAmt}
+          desc={walletDesc} setDesc={setWalletDesc}
+          date={walletDate} setDate={setWalletDate}
+          deduct={walletDeduct} setDeduct={setWalletDeduct}
+          saving={walletSaving} onSave={handleAddWallet} onCancel={() => setWalletOpen(false)}
+        />
+      </Sheet>
+      <Sheet open={!!walletDeleteId} onClose={() => setWalletDeleteId(null)} title="Delete Entry">
+        <div className="px-5 py-4 flex flex-col gap-4">
+          <p className="text-sm text-gray-600 dark:text-gray-400">Remove this wallet entry?</p>
+          <div className="flex gap-3">
+            <Button variant="secondary" className="flex-1" onClick={() => setWalletDeleteId(null)}>Cancel</Button>
+            <Button variant="danger" className="flex-1" onClick={() => { if (walletDeleteId) { removeTransaction(walletDeleteId); setWalletDeleteId(null) } }}>Delete</Button>
+          </div>
+        </div>
+      </Sheet>
+    </div>
+  )
+}
+
+// ─── Wallet Form ──────────────────────────────────────────────────────────────
+
+function WalletForm({
+  amt, setAmt, desc, setDesc, date, setDate, deduct, setDeduct, saving, onSave, onCancel,
+}: {
+  amt: string; setAmt: (v: string) => void
+  desc: string; setDesc: (v: string) => void
+  date: string; setDate: (v: string) => void
+  deduct: boolean; setDeduct: (v: boolean) => void
+  saving: boolean; onSave: () => void; onCancel: () => void
+}) {
+  return (
+    <div className="px-5 flex flex-col gap-4 pb-6">
+      <div>
+        <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 block">Amount</label>
+        <div className="relative">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-gray-400">$</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={amt}
+            onChange={(e) => setAmt(e.target.value)}
+            placeholder="0.00"
+            className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-9 pr-4 py-3 text-lg font-bold text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500"
+          />
+        </div>
+      </div>
+      <div>
+        <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 block">Description</label>
+        <input
+          type="text"
+          value={desc}
+          onChange={(e) => setDesc(e.target.value)}
+          placeholder="e.g. IBKR transfer, ETF purchase"
+          className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-4 py-3 text-sm text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500"
+        />
+      </div>
+      <div>
+        <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 block">Date</label>
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-4 py-3 text-sm text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500"
+        />
+      </div>
+      <button
+        onClick={() => setDeduct(!deduct)}
+        className="flex items-center gap-3 rounded-xl bg-gray-50 dark:bg-gray-800 px-4 py-3 text-left"
+      >
+        <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-colors ${deduct ? 'bg-primary-600 border-primary-600' : 'border-gray-300 dark:border-gray-600'}`}>
+          {deduct && <svg viewBox="0 0 12 12" className="w-3 h-3 text-white" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M2 6l3 3 5-5" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+        </div>
+        <div>
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Deduct from savings</p>
+          <p className="text-xs text-gray-400 mt-0.5">Transfer from savings → investment wallet</p>
+        </div>
+      </button>
+      <div className="flex gap-3 pt-2">
+        <Button variant="secondary" className="flex-1" onClick={onCancel} disabled={saving}>Cancel</Button>
+        <Button className="flex-1" onClick={onSave} disabled={saving || !amt}>
+          {saving ? 'Saving…' : 'Add to Wallet'}
+        </Button>
+      </div>
     </div>
   )
 }
