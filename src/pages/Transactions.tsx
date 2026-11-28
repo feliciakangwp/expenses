@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Search, Download, X, Plus, TrendingUp, ChevronDown, ChevronUp, Trash2, ChevronLeft, RefreshCw, XCircle } from 'lucide-react'
+import { Search, Download, X, Plus, TrendingUp, ChevronDown, ChevronUp, Trash2, ChevronLeft, RefreshCw, XCircle, ChevronRight } from 'lucide-react'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
 import { TransactionItem } from '@/components/expenses/TransactionItem'
 import { TransactionDetail } from '@/components/expenses/TransactionDetail'
+import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Sheet } from '@/components/ui/Sheet'
 import { Card } from '@/components/ui/Card'
@@ -44,7 +45,7 @@ function EditTransactionForm({
   onStopRecurring?: () => Promise<void>
   onCancel: () => void
 }) {
-  const { paymentMethods, recurringExpenses } = useAppStore()
+  const { paymentMethods, recurringExpenses, categories } = useAppStore()
   const linkedRec = t.recurring_expense_id
     ? recurringExpenses.find((r) => r.id === t.recurring_expense_id) ?? null
     : null
@@ -53,11 +54,16 @@ function EditTransactionForm({
   const [description, setDescription] = useState(t.description ?? '')
   const [merchant, setMerchant] = useState(t.merchant ?? '')
   const [paymentMethodId, setPaymentMethodId] = useState<string | null>(t.payment_method_id)
+  const [categoryId, setCategoryId] = useState<string>(t.category_id)
+  const [showCatPicker, setShowCatPicker] = useState(false)
   const [isRecurring, setIsRecurring] = useState(t.is_recurring)
   const [recurringFreq, setRecurringFreq] = useState<Frequency>(linkedRec?.frequency ?? 'monthly')
   const [recurringEndDate, setRecurringEndDate] = useState<string>(linkedRec?.end_date ?? '')
   const [saving, setSaving] = useState(false)
   const [stopping, setStopping] = useState(false)
+
+  const eligibleCats = categories.filter((c) => !c.is_archived && c.transaction_type === t.type)
+  const selectedCat = categories.find((c) => c.id === categoryId) ?? t.category
 
   const handleSave = async () => {
     setSaving(true)
@@ -67,6 +73,7 @@ function EditTransactionForm({
         description: description.trim() || null,
         merchant: merchant.trim() || null,
         payment_method_id: paymentMethodId,
+        category_id: categoryId,
         is_recurring: isRecurring,
         recurringFrequency: recurringFreq,
         recurringEndDate: recurringEndDate || null,
@@ -91,6 +98,40 @@ function EditTransactionForm({
         <ChevronLeft size={15} />
         Back
       </button>
+
+      {/* Category */}
+      <div>
+        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Category</label>
+        <button
+          type="button"
+          onClick={() => setShowCatPicker(!showCatPicker)}
+          className="w-full flex items-center gap-3 rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2.5 text-sm text-left hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+        >
+          {selectedCat && <CategoryIcon icon={selectedCat.icon} color={selectedCat.color} size="sm" />}
+          <span className="flex-1 text-gray-900 dark:text-gray-50">{selectedCat?.name ?? 'Select category'}</span>
+          <ChevronRight size={15} className={`text-gray-400 transition-transform ${showCatPicker ? 'rotate-90' : ''}`} />
+        </button>
+
+        {showCatPicker && eligibleCats.length > 0 && (
+          <div className="mt-2 grid grid-cols-4 gap-2">
+            {eligibleCats.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => { setCategoryId(cat.id); setShowCatPicker(false) }}
+                className={`flex flex-col items-center gap-1 rounded-xl p-2 transition-all ${
+                  categoryId === cat.id
+                    ? 'ring-2 ring-primary-500 ring-offset-1 dark:ring-offset-gray-900 bg-primary-50 dark:bg-primary-900/20'
+                    : 'hover:bg-gray-100 dark:hover:bg-gray-700'
+                }`}
+              >
+                <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />
+                <span className="text-[10px] text-gray-600 dark:text-gray-400 text-center leading-tight line-clamp-2">{cat.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Date */}
       <div>
