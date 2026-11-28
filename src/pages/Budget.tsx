@@ -47,8 +47,8 @@ export function Budget() {
   const selectedDate = new Date(year, month - 1, 1)
   const today = now.toISOString().split('T')[0]
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1
-  // For the current month, only count transactions up to today (not future-dated ones)
-  const spendCutoff = isCurrentMonth ? today : monthEnd
+  // Never count transactions dated in the future — cap at today
+  const spendCutoff = today < monthEnd ? today : monthEnd
 
   const daysInMonth = new Date(year, month, 0).getDate()
   const daysElapsed = isCurrentMonth ? now.getDate() : daysInMonth
