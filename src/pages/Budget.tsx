@@ -45,22 +45,22 @@ export function Budget() {
 
   const { start: monthStart, end: monthEnd } = periodToRange(year, month)
   const selectedDate = new Date(year, month - 1, 1)
+  const today = now.toISOString().split('T')[0]
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1
+  // For the current month, only count transactions up to today (not future-dated ones)
+  const spendCutoff = isCurrentMonth ? today : monthEnd
 
   const daysInMonth = new Date(year, month, 0).getDate()
-  const daysElapsed = year === now.getFullYear() && month === now.getMonth() + 1
-    ? now.getDate()
-    : daysInMonth
-  const daysRemaining = year === now.getFullYear() && month === now.getMonth() + 1
-    ? daysInMonth - now.getDate() + 1
-    : 0
+  const daysElapsed = isCurrentMonth ? now.getDate() : daysInMonth
+  const daysRemaining = isCurrentMonth ? daysInMonth - now.getDate() + 1 : 0
 
   const monthExpenses = useMemo(
     () => transactions.filter((t) => {
       if (t.type !== 'expense') return false
       const d = t.transaction_date.split('T')[0]
-      return d >= monthStart && d <= monthEnd
+      return d >= monthStart && d <= spendCutoff
     }),
-    [transactions, monthStart, monthEnd]
+    [transactions, monthStart, spendCutoff]
   )
 
   const totalSpent = monthExpenses.reduce((s, t) => s + t.amount, 0)
