@@ -1,90 +1,71 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Pencil, Target, X, Check, AlertTriangle } from 'lucide-react'
+import { Plus, Pencil, Target, X, Check, AlertTriangle, Copy } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card } from '@/components/ui/Card'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
+import { Button } from '@/components/ui/Button'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { PeriodSelector, periodToRange } from '@/components/ui/PeriodSelector'
 import { cn } from '@/lib/utils'
+import { useToast } from '@/components/ui/Toast'
 import { format } from 'date-fns'
 
 const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
+const advanceMonths = (date: string, n: number): string => {
+  const [y, mo, d] = date.split('-').map(Number)
+  let newM = mo + n, newY = y
+  while (newM > 12) { newM -= 12; newY++ }
+  const maxDay = new Date(newY, newM, 0).getDate()
+  return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
+}
+
+const retreatMonths = (date: string, n: number): string => {
+  const [y, mo, d] = date.split('-').map(Number)
+  let newM = mo - n, newY = y
+  while (newM <= 0) { newM += 12; newY-- }
+  const maxDay = new Date(newY, newM, 0).getDate()
+  return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
+}
+
 export function Budget() {
   const { transactions, budgets, categories, recurringExpenses } = useAppStore()
   const { saveCategoryBudget, deleteCategoryBudget } = useData()
+  const { toast } = useToast()
 
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [editingCat, setEditingCat] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
+  const [copying, setCopying] = useState(false)
 
   const { start: monthStart, end: monthEnd } = periodToRange(year, month)
   const selectedDate = new Date(year, month - 1, 1)
-  const today = format(now, 'yyyy-MM-dd')
 
-  const isFutureMonth = year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth() + 1)
-  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1
   const daysInMonth = new Date(year, month, 0).getDate()
-  const daysElapsed = isFutureMonth ? 0 : isCurrentMonth ? now.getDate() : daysInMonth
-  const daysRemaining = isCurrentMonth ? daysInMonth - now.getDate() + 1 : 0
+  const daysElapsed = year === now.getFullYear() && month === now.getMonth() + 1
+    ? now.getDate()
+    : daysInMonth
+  const daysRemaining = year === now.getFullYear() && month === now.getMonth() + 1
+    ? daysInMonth - now.getDate() + 1
+    : 0
 
-  // Paid = transactions with a date that has already passed
-  const paidExpenses = useMemo(
-    () => transactions.filter((t) => {
-      if (t.type !== 'expense') return false
-      const d = t.transaction_date.split('T')[0]
-      return d >= monthStart && d <= monthEnd && d <= today
-    }),
-    [transactions, monthStart, monthEnd, today]
-  )
-
-  // Upcoming = pre-recorded transactions dated in the future within this month
-  const upcomingExpenses = useMemo(
-    () => transactions.filter((t) => {
-      if (t.type !== 'expense') return false
-      const d = t.transaction_date.split('T')[0]
-      return d >= monthStart && d <= monthEnd && d > today
-    }),
-    [transactions, monthStart, monthEnd, today]
-  )
-
-  // All month expenses = paid + upcoming (used for category breakdowns)
   const monthExpenses = useMemo(
-    () => [...paidExpenses, ...upcomingExpenses],
-    [paidExpenses, upcomingExpenses]
+    () => transactions.filter((t) => {
+      if (t.type !== 'expense') return false
+      const d = t.transaction_date.split('T')[0]
+      return d >= monthStart && d <= monthEnd
+    }),
+    [transactions, monthStart, monthEnd]
   )
 
-  const totalSpent = paidExpenses.reduce((s, t) => s + t.amount, 0)
-  const totalUpcoming = upcomingExpenses.reduce((s, t) => s + t.amount, 0)
-  const totalCommitted = totalSpent + totalUpcoming
-
-  // Projection is based on past spending pace only
+  const totalSpent = monthExpenses.reduce((s, t) => s + t.amount, 0)
   const projectedSpend = daysElapsed > 0 ? (totalSpent / daysElapsed) * daysInMonth : 0
 
-  // Per-category paid amounts
-  const paidByCat = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const t of paidExpenses) {
-      if (t.category_id) map.set(t.category_id, (map.get(t.category_id) ?? 0) + t.amount)
-    }
-    return map
-  }, [paidExpenses])
-
-  // Per-category upcoming amounts (pre-recorded future transactions)
-  const upcomingByCat = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const t of upcomingExpenses) {
-      if (t.category_id) map.set(t.category_id, (map.get(t.category_id) ?? 0) + t.amount)
-    }
-    return map
-  }, [upcomingExpenses])
-
-  // Keep spendByCat as the combined committed total for compatibility
   const spendByCat = useMemo(() => {
     const map = new Map<string, number>()
     for (const t of monthExpenses) {
@@ -93,7 +74,6 @@ export function Budget() {
     return map
   }, [monthExpenses])
 
-  // Category budgets for this month
   const catBudgetMap = useMemo(() => {
     const map = new Map<string, number>()
     for (const b of budgets) {
@@ -104,9 +84,37 @@ export function Budget() {
     return map
   }, [budgets, year, month])
 
-  // Auto-carry previous month's base budgets to this month if none exist yet.
+  // Auto-detect recurring payments due in viewed month (all frequencies, bidirectional)
+  const recurringDueByCat = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const r of recurringExpenses) {
+      if (!r.is_active) continue
+      if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
+        const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
+        let d = new Date(r.next_payment_date + 'T00:00:00')
+        const start = new Date(monthStart + 'T00:00:00')
+        const end = new Date(monthEnd + 'T23:59:59')
+        while (d > end) d = new Date(d.getTime() - freqMs)
+        while (d >= start) d = new Date(d.getTime() - freqMs)
+        d = new Date(d.getTime() + freqMs)
+        let count = 0
+        while (d <= end) { count++; d = new Date(d.getTime() + freqMs) }
+        if (count > 0) map.set(r.category_id, (map.get(r.category_id) ?? 0) + count * r.amount)
+      } else {
+        const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
+        let d = r.next_payment_date
+        while (d > monthEnd) d = retreatMonths(d, freqM)
+        while (d >= monthStart) d = retreatMonths(d, freqM)
+        d = advanceMonths(d, freqM)
+        if (d <= monthEnd) map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
+      }
+    }
+    return map
+  }, [recurringExpenses, monthStart, monthEnd])
+
+  // Auto-carry base budgets from previous month when none exist for this month
   useEffect(() => {
-    if (catBudgetMap.size > 0) return // already has budgets
+    if (catBudgetMap.size > 0) return
     const prevM = month === 1 ? 12 : month - 1
     const prevY = month === 1 ? year - 1 : year
     const prevBudgets = budgets.filter(
@@ -118,85 +126,23 @@ export function Budget() {
     }
   }, [year, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Advance a YYYY-MM-DD date string forward by n calendar months
-  const advanceMonths = (date: string, n: number): string => {
-    const [y, mo, d] = date.split('-').map(Number)
-    let newM = mo + n, newY = y
-    while (newM > 12) { newM -= 12; newY++ }
-    const maxDay = new Date(newY, newM, 0).getDate()
-    return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
-  }
-
-  // Retreat a YYYY-MM-DD date string backward by n calendar months
-  const retreatMonths = (date: string, n: number): string => {
-    const [y, mo, d] = date.split('-').map(Number)
-    let newM = mo - n, newY = y
-    while (newM <= 0) { newM += 12; newY-- }
-    const maxDay = new Date(newY, newM, 0).getDate()
-    return `${newY}-${String(newM).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`
-  }
-
-  // All active recurring amounts due in the viewed month, grouped by category.
-  // Searches bidirectionally from next_payment_date so payments that have already
-  // been recorded (advancing next_payment_date past the viewed month) are still counted.
-  // Weekly/biweekly: sums every occurrence within the month.
-  // Monthly/quarterly/annual: one occurrence if that month is a due month.
-  const recurringDueByCat = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const r of recurringExpenses) {
-      if (!r.is_active) continue
-      if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
-        const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
-        let d = new Date(r.next_payment_date + 'T00:00:00')
-        const start = new Date(monthStart + 'T00:00:00')
-        const end = new Date(monthEnd + 'T23:59:59')
-        // Retreat to on or before monthEnd (handles next_payment_date already past the month)
-        while (d > end) d = new Date(d.getTime() - freqMs)
-        // Retreat to before monthStart to align the sequence
-        while (d >= start) d = new Date(d.getTime() - freqMs)
-        // Count all occurrences in [start, end]
-        d = new Date(d.getTime() + freqMs)
-        let count = 0
-        while (d <= end) { count++; d = new Date(d.getTime() + freqMs) }
-        if (count > 0) map.set(r.category_id, (map.get(r.category_id) ?? 0) + count * r.amount)
-      } else {
-        const freqM = r.frequency === 'monthly' ? 1 : r.frequency === 'quarterly' ? 3 : 12
-        let d = r.next_payment_date
-        // Retreat to on or before monthEnd (handles next_payment_date past the month)
-        while (d > monthEnd) d = retreatMonths(d, freqM)
-        // Retreat to before monthStart
-        while (d >= monthStart) d = retreatMonths(d, freqM)
-        // Advance one period — this is the occurrence that would fall in the month if due
-        d = advanceMonths(d, freqM)
-        if (d <= monthEnd) map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
-      }
-    }
-    return map
-  }, [recurringExpenses, monthStart, monthEnd])
-
-  // Categories to display: has a budget OR has spending OR has a recurring due this month
+  // Effective budget = stored base + recurring due this month
   const displayCategories = useMemo(() => {
     const ids = new Set([...catBudgetMap.keys(), ...spendByCat.keys(), ...recurringDueByCat.keys()])
     return categories
-      .filter((c) => ids.has(c.id) && c.transaction_type === 'expense')
+      .filter((c) => ids.has(c.id))
       .map((c) => {
         const baseBudget = catBudgetMap.get(c.id) ?? null
         const recurringDue = recurringDueByCat.get(c.id) ?? 0
-        const paid = paidByCat.get(c.id) ?? 0
-        const upcoming = upcomingByCat.get(c.id) ?? 0
-        const committed = paid + upcoming
-        // Effective budget = stored budget + unrecorded recurring due this month
         const effectiveBudget = baseBudget !== null
           ? baseBudget + recurringDue
           : recurringDue > 0 ? recurringDue : null
         return {
           ...c,
-          spent: committed,       // "spent" = committed (paid + upcoming) for bar calculations
-          paid,                   // already paid portion
-          upcoming,               // pre-recorded upcoming portion
-          budgeted: effectiveBudget,
+          spent: spendByCat.get(c.id) ?? 0,
           baseBudget,
           recurringDue,
+          budgeted: effectiveBudget,
         }
       })
       .sort((a, b) => {
@@ -205,24 +151,21 @@ export function Budget() {
         if (aOver !== bOver) return aOver ? -1 : 1
         return b.spent - a.spent
       })
-  }, [categories, catBudgetMap, spendByCat, paidByCat, upcomingByCat, recurringDueByCat])
+  }, [categories, catBudgetMap, spendByCat, recurringDueByCat])
 
-  // Totals — sum effective budgets; use committed (paid + upcoming) for progress
   const totalBudgeted = displayCategories.reduce((s, c) => s + (c.budgeted ?? 0), 0)
   const budgetedCatSpend = displayCategories
     .filter((c) => c.budgeted !== null)
     .reduce((s, c) => s + c.spent, 0)
-  const unbudgetedSpend = totalCommitted - budgetedCatSpend
+  const unbudgetedSpend = totalSpent - budgetedCatSpend
   const overspentCats = displayCategories.filter((c) => c.budgeted !== null && c.spent > c.budgeted)
-  const overallCommittedPct = totalBudgeted > 0 ? (totalCommitted / totalBudgeted) * 100 : 0
-  const overallPaidPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0
-  // Colour based on committed (paid + upcoming)
-  const overallBarColor = overallCommittedPct >= 100 ? 'bg-red-500' : overallCommittedPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
-  const overallStatusColor = overallCommittedPct >= 100 ? 'text-red-500' : overallCommittedPct >= 75 ? 'text-amber-500' : 'text-emerald-600'
+  const overallPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0
+  const overallBarColor = overallPct >= 100 ? 'bg-red-500' : overallPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+  const overallStatusColor = overallPct >= 100 ? 'text-red-500' : overallPct >= 75 ? 'text-amber-500' : 'text-emerald-600'
 
-  const startEdit = (catId: string, current: number | null) => {
+  const startEdit = (catId: string, currentBase: number | null) => {
     setEditingCat(catId)
-    setEditValue(current !== null ? (current / 100).toFixed(2) : '')
+    setEditValue(currentBase !== null ? (currentBase / 100).toFixed(2) : '')
   }
 
   const saveEdit = async (catId: string) => {
@@ -233,7 +176,7 @@ export function Budget() {
     const oldAmount = catBudgetMap.get(catId) ?? null
 
     if (amount === 0) {
-      // 0 means "clear base" — delete this month and cascade-delete future months that matched
+      // 0 means clear base — delete this month and cascade-delete forward
       await deleteCategoryBudget(year, month, catId)
       let y = year, m = month
       for (let i = 0; i < 12; i++) {
@@ -251,8 +194,7 @@ export function Budget() {
       }
     } else {
       await saveCategoryBudget(year, month, catId, amount)
-
-      // Cascade: propagate base amount to future months that haven't been manually customised.
+      // Cascade: propagate base amount to future months that haven't been manually customised
       let y = year, m = month
       for (let i = 0; i < 12; i++) {
         m += 1
@@ -279,7 +221,23 @@ export function Budget() {
     setEditValue('')
   }
 
-  // Year overview: sum of category budgets per month
+  const copyToNextMonth = async () => {
+    if (catBudgetMap.size === 0) return
+    setCopying(true)
+    const nextM = month === 12 ? 1 : month + 1
+    const nextY = month === 12 ? year + 1 : year
+    try {
+      await Promise.all(
+        Array.from(catBudgetMap.entries()).map(([catId, amount]) =>
+          saveCategoryBudget(nextY, nextM, catId, amount)
+        )
+      )
+      toast(`Budgets copied to ${format(new Date(nextY, nextM - 1, 1), 'MMMM yyyy')}`, { type: 'success' })
+    } finally {
+      setCopying(false)
+    }
+  }
+
   const yearChartData = useMemo(() => {
     return Array.from({ length: 12 }, (_, i) => {
       const m = i + 1
@@ -288,7 +246,7 @@ export function Budget() {
         .filter((b) => b.category_id && b.period === 'monthly' && b.year === year && b.month === m)
         .reduce((sum, b) => sum + b.amount, 0)
       const spent = transactions
-        .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= e && t.transaction_date.split('T')[0] <= today)
+        .filter((t) => t.type === 'expense' && t.transaction_date.split('T')[0] >= s && t.transaction_date.split('T')[0] <= e)
         .reduce((sum, t) => sum + t.amount, 0)
       const spentDollars = spent / 100
       const budgetDollars = monthBudget > 0 ? monthBudget / 100 : null
@@ -319,55 +277,56 @@ export function Budget() {
 
       <div className="px-5 flex flex-col gap-4 pb-8 md:grid md:grid-cols-2 md:items-start">
 
-        {/* ── Left column: Overview + Year Chart ── */}
+        {/* ── Left column on desktop: Overview + Year Chart ── */}
         <div className="flex flex-col gap-4">
 
-          {/* Monthly Overview — shown first */}
-          <Card className="p-4">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
-              {format(selectedDate, 'MMMM yyyy')} Overview
-            </h3>
+        {/* Overall Summary */}
+        <Card className="p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                {format(selectedDate, 'MMMM yyyy')} Overview
+              </h3>
+              {catBudgetMap.size > 0 && (
+                <button
+                  onClick={copyToNextMonth}
+                  disabled={copying}
+                  className="flex items-center gap-1 text-xs text-primary-600 dark:text-primary-400 font-medium disabled:opacity-50"
+                >
+                  <Copy size={11} />
+                  {copying ? 'Copying…' : `Copy to ${format(new Date(month === 12 ? year + 1 : year, month === 12 ? 0 : month, 1), 'MMM')}`}
+                </button>
+              )}
+            </div>
 
             {totalBudgeted > 0 ? (
               <>
                 <div className="mb-3">
                   <div className="flex justify-between mb-1.5 text-xs text-gray-500">
-                    <span>Committed</span>
+                    <span>Total spent</span>
                     <div className="flex items-center gap-1">
-                      <AmountDisplay cents={totalCommitted} size="sm" />
+                      <AmountDisplay cents={totalSpent} size="sm" />
                       <span>/</span>
                       <AmountDisplay cents={totalBudgeted} size="sm" color="muted" />
                     </div>
                   </div>
-                  {/* Two-segment bar: paid (solid) + upcoming (lighter) */}
-                  <div className="h-2.5 w-full rounded-full bg-gray-100 dark:bg-gray-800 relative overflow-hidden">
+                  <div className="h-2.5 w-full rounded-full bg-gray-100 dark:bg-gray-800">
                     <div
-                      className={cn('absolute left-0 top-0 h-2.5 transition-all', overallBarColor)}
-                      style={{ width: `${Math.min(100, overallPaidPct)}%` }}
-                    />
-                    <div
-                      className="absolute top-0 h-2.5 bg-violet-300 dark:bg-violet-600 transition-all"
-                      style={{ left: `${Math.min(100, overallPaidPct)}%`, width: `${Math.min(100 - Math.min(100, overallPaidPct), overallCommittedPct - overallPaidPct)}%` }}
+                      className={cn('h-2.5 rounded-full transition-all', overallBarColor)}
+                      style={{ width: `${Math.min(100, overallPct)}%` }}
                     />
                   </div>
                   <div className="flex justify-between mt-1.5">
                     <span className={cn('text-xs font-medium', overallStatusColor)}>
-                      {overallCommittedPct >= 100 ? `${(overallCommittedPct - 100).toFixed(0)}% over budget` : `${overallCommittedPct.toFixed(0)}% committed`}
+                      {overallPct >= 100 ? `${(overallPct - 100).toFixed(0)}% over budget` : `${overallPct.toFixed(0)}% used`}
                     </span>
-                    {totalBudgeted > totalCommitted ? (
+                    {totalBudgeted > totalSpent ? (
                       <span className="text-xs text-gray-400">
-                        <AmountDisplay cents={totalBudgeted - totalCommitted} size="sm" color="muted" /> left
+                        <AmountDisplay cents={totalBudgeted - totalSpent} size="sm" color="muted" /> left
                       </span>
                     ) : (
                       <span className="text-xs text-red-400">Over budget</span>
                     )}
                   </div>
-                  {totalUpcoming > 0 && (
-                    <div className="flex items-center gap-3 mt-2 text-[10px] text-gray-400">
-                      <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-emerald-500" /> Paid <AmountDisplay cents={totalSpent} size="sm" color="muted" /></span>
-                      <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-violet-300 dark:bg-violet-600" /> Upcoming <AmountDisplay cents={totalUpcoming} size="sm" color="muted" /></span>
-                    </div>
-                  )}
                 </div>
 
                 {overspentCats.length > 0 && (
@@ -408,7 +367,7 @@ export function Budget() {
             ) : (
               <div className="text-center py-6">
                 <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">No category budgets set</p>
-                <p className="text-xs text-gray-400">Set budgets per category on the right to see your overall progress here.</p>
+                <p className="text-xs text-gray-400">Set budgets per category below to see your overall progress here.</p>
                 {totalSpent > 0 && (
                   <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
                     <p className="text-xs text-gray-500 mb-1">Spent this month</p>
@@ -489,9 +448,9 @@ export function Budget() {
               </ResponsiveContainer>
             </Card>
           )}
-        </div>
+        </div>{/* end left column */}
 
-        {/* ── Right column: Category Budgets ── */}
+        {/* ── Right column on desktop: Category Budgets ── */}
         <Card className="overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Category Budgets</h3>
@@ -544,7 +503,7 @@ export function Budget() {
                               </div>
                               <button
                                 onClick={() => saveEdit(cat.id)}
-                                disabled={!editValue || parseFloat(editValue) <= 0}
+                                disabled={editValue === '' || isNaN(parseFloat(editValue)) || parseFloat(editValue) < 0}
                                 className="rounded-lg bg-primary-600 text-white p-1 disabled:opacity-40"
                               >
                                 <Check size={12} />
@@ -567,9 +526,15 @@ export function Budget() {
                                 <>
                                   <Pencil size={10} />
                                   ${(cat.baseBudget / 100).toFixed(0)}
+                                  {cat.recurringDue > 0 && (
+                                    <span className="text-[10px] text-gray-400 ml-0.5">+${(cat.recurringDue / 100).toFixed(0)} rec</span>
+                                  )}
                                 </>
                               ) : cat.recurringDue > 0 ? (
-                                <span className="text-gray-400 text-[10px]">recurring only</span>
+                                <>
+                                  <Pencil size={10} />
+                                  <span className="text-[10px] text-gray-400">${(cat.recurringDue / 100).toFixed(0)} rec only</span>
+                                </>
                               ) : (
                                 <>
                                   <Plus size={10} />
@@ -580,40 +545,14 @@ export function Budget() {
                           )}
                         </div>
 
-                        {/* Recurring addition badge */}
-                        {cat.recurringDue > 0 && (
-                          <p className="text-[10px] text-violet-500 dark:text-violet-400 mb-1">
-                            ↻ +${(cat.recurringDue / 100).toFixed(0)} recurring due this month
-                            {cat.baseBudget !== null && ` (base $${(cat.baseBudget / 100).toFixed(0)})`}
-                          </p>
-                        )}
-
-                        {/* Upcoming pre-recorded badge */}
-                        {cat.upcoming > 0 && (
-                          <p className="text-[10px] text-violet-400 dark:text-violet-500 mb-1">
-                            ↑ ${(cat.upcoming / 100).toFixed(0)} upcoming (not yet paid)
-                          </p>
-                        )}
-
                         <div className="flex items-center gap-2">
-                          {/* Two-segment bar: paid (solid) + upcoming (lighter) */}
-                          <div className="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 relative overflow-hidden">
-                            {pct !== null && cat.budgeted !== null && (() => {
-                              const paidPct = (cat.paid / cat.budgeted) * 100
-                              const upcomingPct = (cat.upcoming / cat.budgeted) * 100
-                              return (
-                                <>
-                                  <div
-                                    className={cn('absolute left-0 top-0 h-1.5 transition-all', barColor)}
-                                    style={{ width: `${Math.min(100, paidPct)}%` }}
-                                  />
-                                  <div
-                                    className="absolute top-0 h-1.5 bg-violet-300 dark:bg-violet-600 transition-all"
-                                    style={{ left: `${Math.min(100, paidPct)}%`, width: `${Math.min(100 - Math.min(100, paidPct), upcomingPct)}%` }}
-                                  />
-                                </>
-                              )
-                            })()}
+                          <div className="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800">
+                            {pct !== null && (
+                              <div
+                                className={cn('h-1.5 rounded-full transition-all', barColor)}
+                                style={{ width: `${Math.min(100, pct)}%` }}
+                              />
+                            )}
                           </div>
                           <div className="text-right flex-shrink-0">
                             {cat.budgeted !== null ? (
@@ -639,7 +578,7 @@ export function Budget() {
             </div>
           )}
 
-          {/* Add budget for other expense categories only — excludes income and investment */}
+          {/* Add budget for other categories — expense categories only */}
           {categories.filter((c) => c.transaction_type === 'expense' && !catBudgetMap.has(c.id) && !spendByCat.has(c.id) && !recurringDueByCat.has(c.id)).length > 0 && (
             <div className="border-t border-gray-100 dark:border-gray-800 px-4 py-3">
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Other categories</p>
@@ -663,7 +602,7 @@ export function Budget() {
                             className="w-20 rounded-lg bg-gray-50 dark:bg-gray-800 pl-5 pr-2 py-1 text-xs text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
                           />
                         </div>
-                        <button onClick={() => saveEdit(c.id)} disabled={!editValue || parseFloat(editValue) <= 0} className="rounded-lg bg-primary-600 text-white p-1 disabled:opacity-40">
+                        <button onClick={() => saveEdit(c.id)} disabled={editValue === '' || isNaN(parseFloat(editValue)) || parseFloat(editValue) < 0} className="rounded-lg bg-primary-600 text-white p-1 disabled:opacity-40">
                           <Check size={10} />
                         </button>
                         <button onClick={cancelEdit} className="rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-500 p-1">
