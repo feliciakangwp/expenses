@@ -127,11 +127,13 @@ export function Budget() {
     return ids
   }, [monthExpenses])
 
-  // Active recurring due this month that haven't been pre-recorded as a transaction yet
+  // Only quarterly/annual recurring due this month get added to the budget.
+  // Weekly/biweekly/monthly recurrings are already factored into the base budget.
   const recurringDueByCat = useMemo(() => {
     const map = new Map<string, number>()
     for (const r of recurringExpenses) {
       if (!r.is_active) continue
+      if (r.frequency !== 'quarterly' && r.frequency !== 'annual') continue
       if (recordedRecurringIds.has(r.id)) continue // already shows as upcoming transaction
       if (r.next_payment_date >= monthStart && r.next_payment_date <= monthEnd) {
         map.set(r.category_id, (map.get(r.category_id) ?? 0) + r.amount)
