@@ -809,6 +809,9 @@ function InvestmentsTab() {
 
   const handleDelete = () => {
     if (!editInv) return
+    // Remove all wallet transactions linked to this position (open entry + any close entry)
+    const linked = walletEntries.filter((e) => e.notes?.startsWith(`inv:${editInv.id}:`))
+    for (const tx of linked) removeTransaction(tx.id)
     deleteInvestment(editInv.id)
     setEditInv(null)
   }
