@@ -158,7 +158,11 @@ export function Budget() {
     .filter((c) => c.budgeted !== null)
     .reduce((s, c) => s + c.spent, 0)
   const unbudgetedSpend = totalSpent - budgetedCatSpend
-  const overspentCats = displayCategories.filter((c) => c.budgeted !== null && c.spent > c.budgeted)
+  // Categories with no budget but spending are treated as budget=$0 → fully over
+  const overspentCats = displayCategories.filter((c) =>
+    (c.budgeted !== null && c.spent > c.budgeted) ||
+    (c.budgeted === null && c.spent > 0)
+  )
   const overallPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0
   const overallBarColor = overallPct >= 100 ? 'bg-red-500' : overallPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
   const overallStatusColor = overallPct >= 100 ? 'text-red-500' : overallPct >= 75 ? 'text-amber-500' : 'text-emerald-600'
@@ -369,18 +373,14 @@ export function Budget() {
                     </div>
                     {overspentCats.map((c) => (
                       <p key={c.id} className="text-xs text-red-500 ml-4">
-                        {c.name}: over by ${((c.spent - c.budgeted!) / 100).toFixed(2)}
+                        {c.name}: {c.budgeted !== null
+                          ? `over by $${((c.spent - c.budgeted) / 100).toFixed(2)}`
+                          : `$${(c.spent / 100).toFixed(2)} (no budget set)`}
                       </p>
                     ))}
                   </div>
                 )}
 
-                {unbudgetedSpend > 0 && (
-                  <div className="mb-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/30 px-3 py-2 flex items-center justify-between">
-                    <p className="text-xs text-amber-700 dark:text-amber-400">Unbudgeted spend</p>
-                    <AmountDisplay cents={unbudgetedSpend} size="sm" />
-                  </div>
-                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
@@ -503,9 +503,10 @@ export function Budget() {
           ) : (
             <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
               {displayCategories.map((cat) => {
+                const isUnbudgeted = cat.budgeted === null && cat.spent > 0
                 const pct = cat.budgeted ? (cat.spent / cat.budgeted) * 100 : null
-                const isOver = pct !== null && pct > 100
-                const isWarn = pct !== null && pct >= 75 && pct <= 100
+                const isOver = isUnbudgeted || (pct !== null && pct > 100)
+                const isWarn = !isUnbudgeted && pct !== null && pct >= 75 && pct <= 100
                 const barColor = isOver ? 'bg-red-500' : isWarn ? 'bg-amber-500' : 'bg-emerald-500'
                 const isEditing = editingCat === cat.id
 
@@ -577,10 +578,10 @@ export function Budget() {
 
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-800">
-                            {pct !== null && (
+                            {(pct !== null || isUnbudgeted) && (
                               <div
                                 className={cn('h-1.5 rounded-full transition-all', barColor)}
-                                style={{ width: `${Math.min(100, pct)}%` }}
+                                style={{ width: isUnbudgeted ? '100%' : `${Math.min(100, pct!)}%` }}
                               />
                             )}
                           </div>
@@ -590,14 +591,18 @@ export function Budget() {
                                 ${(cat.spent / 100).toFixed(0)} / ${(cat.budgeted / 100).toFixed(0)}
                               </span>
                             ) : (
-                              <span className="text-xs text-gray-400">${(cat.spent / 100).toFixed(0)} spent</span>
+                              <span className={cn('text-xs font-medium', isUnbudgeted ? 'text-red-500' : 'text-gray-400')}>
+                                ${(cat.spent / 100).toFixed(0)} spent
+                              </span>
                             )}
                           </div>
                         </div>
 
                         {isOver && (
                           <p className="text-[10px] text-red-500 mt-0.5">
-                            Over by ${((cat.spent - cat.budgeted!) / 100).toFixed(2)}
+                            {isUnbudgeted
+                              ? 'No budget set — all spend over'
+                              : `Over by $${((cat.spent - cat.budgeted!) / 100).toFixed(2)}`}
                           </p>
                         )}
                       </div>
