@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Pencil, Target, X, Check, AlertTriangle, Copy } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts'
+import { BarChart, Bar, Cell, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -471,9 +471,14 @@ export function Budget() {
                       )
                     }}
                   />
-                  <Bar dataKey="noBudget" stackId="a" fill="#d1d5db" radius={[2, 2, 0, 0]} />
-                  <Bar dataKey="withinBudget" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="overspend" stackId="a" fill="#ef4444" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="totalSpent" radius={[2, 2, 0, 0]}>
+                    {yearChartData.map((d, i) => (
+                      <Cell
+                        key={i}
+                        fill={d.overspend > 0 ? '#ef4444' : d.noBudget > 0 ? '#d1d5db' : '#10b981'}
+                      />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </Card>
