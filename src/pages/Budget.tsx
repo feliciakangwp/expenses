@@ -242,20 +242,38 @@ export function Budget() {
     }
   }
 
+  const categoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories])
+
   const yearChartData = useMemo(() => {
     return Array.from({ length: 12 }, (_, i) => {
       const m = i + 1
       const { start: s, end: e } = periodToRange(year, m)
 
-      // Base budgets stored for this month
+      // For the currently displayed month use the overview's already-correct totals
+      // (avoids any orphaned budget rows inflating the chart vs the overview)
+      if (m === month) {
+        const spentDollars = totalSpent / 100
+        const budgetDollars = totalBudgeted > 0 ? totalBudgeted / 100 : null
+        return {
+          month: MONTH_SHORT[i],
+          overspend: budgetDollars !== null ? Math.max(0, spentDollars - budgetDollars) : 0,
+          noBudget: budgetDollars === null ? spentDollars : 0,
+          budgetAmt: budgetDollars ?? 0,
+          totalSpent: spentDollars,
+          hasBudget: budgetDollars !== null,
+        }
+      }
+
+      // Base budgets — only count categories that still exist
       const baseBudget = budgets
-        .filter((b) => b.category_id && b.period === 'monthly' && b.year === year && b.month === m)
+        .filter((b) => b.category_id && categoryIds.has(b.category_id) && b.period === 'monthly' && b.year === year && b.month === m)
         .reduce((sum, b) => sum + b.amount, 0)
 
       // Recurring amounts due in this month (same bidirectional detection as the view)
       let recurringBudget = 0
       for (const r of recurringExpenses) {
         if (!r.is_active) continue
+        if (!categoryIds.has(r.category_id)) continue
         if (r.frequency === 'weekly' || r.frequency === 'biweekly') {
           const freqMs = (r.frequency === 'weekly' ? 7 : 14) * 86400000
           let d = new Date(r.next_payment_date + 'T00:00:00')
@@ -286,15 +304,14 @@ export function Budget() {
       const budgetDollars = monthBudget > 0 ? monthBudget / 100 : null
       return {
         month: MONTH_SHORT[i],
-        withinBudget: budgetDollars !== null ? Math.min(spentDollars, budgetDollars) : 0,
         overspend: budgetDollars !== null ? Math.max(0, spentDollars - budgetDollars) : 0,
         noBudget: budgetDollars === null ? spentDollars : 0,
         budgetAmt: budgetDollars ?? 0,
         totalSpent: spentDollars,
         hasBudget: budgetDollars !== null,
       }
-    }).filter((d) => d.withinBudget > 0 || d.overspend > 0 || d.noBudget > 0)
-  }, [budgets, recurringExpenses, transactions, year, today])
+    }).filter((d) => d.totalSpent > 0 || d.budgetAmt > 0)
+  }, [budgets, recurringExpenses, transactions, year, today, month, totalBudgeted, totalSpent, categoryIds])
 
   const overspentMonths = yearChartData.filter((d) => d.overspend > 0).length
 
