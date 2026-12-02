@@ -3,7 +3,6 @@ import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import type { Transaction } from '@/types'
 import { formatTime } from '@/lib/utils'
-import { cn } from '@/lib/utils'
 
 interface TransactionItemProps {
   transaction: Transaction
@@ -14,7 +13,6 @@ export function TransactionItem({ transaction: t, onClick }: TransactionItemProp
   const isIncome = t.type === 'income'
   const isInvestment = t.type === 'investment' || t.type === 'savings'
   const cat = t.category
-
   if (!cat) return null
 
   return (

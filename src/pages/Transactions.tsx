@@ -1216,6 +1216,7 @@ export function Transactions() {
   }, [tab])
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
+  const today = now.toISOString().split('T')[0]
   const [search, setSearch] = useState('')
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
   const [txEditMode, setTxEditMode] = useState(false)
@@ -1489,8 +1490,9 @@ export function Transactions() {
               {expenseDateKeys.map((date) => {
                 const dayTxs = expenseGrouped.get(date) ?? []
                 const dayTotal = dayTxs.reduce((s, t) => s + t.amount, 0)
+                const isFutureGroup = date > today
                 return (
-                  <div key={date}>
+                  <div key={date} className={isFutureGroup ? 'opacity-50' : undefined}>
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
                         {formatDate(date + 'T00:00:00')}
