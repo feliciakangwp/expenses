@@ -162,8 +162,8 @@ export function QuickExpenseEntry({
 
       {/* Amount Input — native keyboard on all devices */}
       <div className="px-5">
-        <div className="relative">
-          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-gray-400">
+        <div className="flex items-center rounded-xl bg-gray-50 dark:bg-gray-800 focus-within:ring-2 focus-within:ring-primary-500/50">
+          <span className="pl-4 text-2xl font-semibold text-gray-400 flex-shrink-0 select-none">
             {currencySymbol}
           </span>
           <input
@@ -173,7 +173,7 @@ export function QuickExpenseEntry({
             onChange={(e) => setAmount(e.target.value || '0')}
             onKeyDown={(e) => e.key === 'Enter' && handleSave()}
             placeholder="0.00"
-            className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-10 pr-4 py-4 md:py-3 text-3xl font-bold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none focus:ring-2 focus:ring-primary-500/50"
+            className="flex-1 min-w-0 bg-transparent pl-1 pr-4 py-4 md:py-3 text-3xl font-bold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none"
           />
         </div>
         {selectedFX && inputCents > 0 && (
