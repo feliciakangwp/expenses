@@ -817,7 +817,7 @@ export function Insights() {
                       </div>
 
                       <div className="text-right">
-                        {proj !== null ? (
+                        {proj !== null && (!m.isPast || m.hasData) ? (
                           <span className="text-sm font-medium text-emerald-600">
                             {privacyMode ? '••••' : `+$${(proj / 100).toFixed(0)}`}
                           </span>
