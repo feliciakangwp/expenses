@@ -125,10 +125,21 @@ export interface RecurringExpense {
   is_active: boolean
   auto_record: boolean
   notes: string | null
+  original_amount?: number | null
+  original_currency?: string | null
   created_at: string
   updated_at: string
   category?: Category
   payment_method?: PaymentMethod
+}
+
+export interface ForeignCurrency {
+  id: string
+  code: string       // e.g. "MYR", "USD"
+  symbol: string     // e.g. "RM", "US$"
+  rate: number       // foreign units per SGD 1, e.g. 3.2 means RM 3.2 = SGD 1
+  is_active: boolean
+  created_at: string
 }
 
 export interface Investment {

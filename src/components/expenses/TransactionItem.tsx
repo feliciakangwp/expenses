@@ -43,13 +43,20 @@ export function TransactionItem({ transaction: t, onClick }: TransactionItemProp
         </div>
       </div>
 
-      <AmountDisplay
-        cents={t.amount}
-        currency={t.currency}
-        size="md"
-        color={isIncome || isInvestment ? 'green' : 'default'}
-        showSign={isIncome || isInvestment}
-      />
+      <div className="text-right flex-shrink-0">
+        <AmountDisplay
+          cents={t.amount}
+          currency={t.currency}
+          size="md"
+          color={isIncome || isInvestment ? 'green' : 'default'}
+          showSign={isIncome || isInvestment}
+        />
+        {t.original_currency && t.original_amount && (
+          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">
+            {t.original_currency} {(t.original_amount / 100).toFixed(2)}
+          </p>
+        )}
+      </div>
     </button>
   )
 }

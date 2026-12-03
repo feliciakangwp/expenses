@@ -29,14 +29,16 @@ function advanceDate(date: string, freq: 'weekly' | 'biweekly' | 'monthly' | 'qu
 const FREQ_LABELS: Record<string, string> = { weekly: 'Weekly', biweekly: 'Bi-weekly', monthly: 'Monthly', quarterly: 'Quarterly', annual: 'Annually' }
 
 function RecurringWidget() {
-  const { recurringExpenses, categories, transactions } = useAppStore()
+  const { recurringExpenses, categories, transactions, foreignCurrencies } = useAppStore()
   const { saveTransaction, editRecurring, deleteRecurring } = useData()
   const { toast } = useToast()
   const [open, setOpen] = useState(true)
   const [editRec, setEditRec] = useState<RecurringExpense | null>(null)
   const [editAmount, setEditAmount] = useState('')
+  const [editCurrencyCode, setEditCurrencyCode] = useState('SGD')
   const [editDate, setEditDate] = useState('')
   const [editFreq, setEditFreq] = useState<Frequency>('monthly')
+  const activeFX = foreignCurrencies.filter((fc) => fc.is_active)
   const today = format(new Date(), 'yyyy-MM-dd')
 
   const active = recurringExpenses.filter((r) => r.is_active)
@@ -82,15 +84,32 @@ function RecurringWidget() {
 
   const openEdit = (rec: RecurringExpense) => {
     setEditRec(rec)
-    setEditAmount((rec.amount / 100).toFixed(2))
+    // If this recurring has a foreign currency original, edit in that currency
+    if (rec.original_currency && rec.original_amount) {
+      setEditCurrencyCode(rec.original_currency)
+      setEditAmount((rec.original_amount / 100).toFixed(2))
+    } else {
+      setEditCurrencyCode('SGD')
+      setEditAmount((rec.amount / 100).toFixed(2))
+    }
     setEditDate(rec.next_payment_date)
     setEditFreq(rec.frequency)
   }
 
   const saveEdit = () => {
     if (!editRec) return
-    const newAmount = Math.round(parseFloat(editAmount) * 100)
-    editRecurring({ ...editRec, amount: newAmount, next_payment_date: editDate, frequency: editFreq, updated_at: nowSGT() })
+    const selectedFX = activeFX.find((fc) => fc.code === editCurrencyCode) ?? null
+    const inputCents = Math.round(parseFloat(editAmount) * 100)
+    const sgdCents = selectedFX ? Math.round(inputCents / selectedFX.rate) : inputCents
+    editRecurring({
+      ...editRec,
+      amount: sgdCents,
+      original_amount: selectedFX ? inputCents : null,
+      original_currency: selectedFX ? editCurrencyCode : null,
+      next_payment_date: editDate,
+      frequency: editFreq,
+      updated_at: nowSGT(),
+    })
     toast(`${editRec.name} updated`, { type: 'success' })
     setEditRec(null)
   }
@@ -132,7 +151,11 @@ function RecurringWidget() {
                         {isOverdue && <span className="text-[10px] font-medium text-red-600 bg-red-50 dark:bg-red-900/20 dark:text-red-400 px-1.5 py-0.5 rounded-full flex-shrink-0">Overdue</span>}
                       </div>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
-                        ${(rec.amount / 100).toFixed(2)} · Next: <span className={isOverdue ? 'text-red-500 dark:text-red-400 font-medium' : ''}>{nextLabel}</span>
+                        ${(rec.amount / 100).toFixed(2)}
+                        {rec.original_currency && rec.original_amount && (
+                          <span className="text-gray-400"> ({rec.original_currency} {(rec.original_amount / 100).toFixed(2)})</span>
+                        )}
+                        {' · '}Next: <span className={isOverdue ? 'text-red-500 dark:text-red-400 font-medium' : ''}>{nextLabel}</span>
                       </p>
                     </div>
                     <div className="flex gap-1 flex-shrink-0">
@@ -204,10 +227,32 @@ function RecurringWidget() {
       <Sheet open={editRec !== null} onClose={() => setEditRec(null)} title="Edit Schedule">
         {editRec && (
           <div className="px-5 flex flex-col gap-4 pb-6">
+            {activeFX.length > 0 && (
+              <div>
+                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Currency</label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => setEditCurrencyCode('SGD')}
+                    className={`rounded-xl px-3 py-1.5 text-sm font-medium transition-all ${editCurrencyCode === 'SGD' ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}
+                  >$ SGD</button>
+                  {activeFX.map((fc) => (
+                    <button
+                      key={fc.id}
+                      onClick={() => setEditCurrencyCode(fc.code)}
+                      className={`rounded-xl px-3 py-1.5 text-sm font-medium transition-all ${editCurrencyCode === fc.code ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}
+                    >{fc.symbol} {fc.code}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
-              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Amount</label>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                Amount {editCurrencyCode !== 'SGD' && `(in ${editCurrencyCode})`}
+              </label>
               <div className="relative">
-                <span className="absolute left-3 top-2.5 text-gray-400">$</span>
+                <span className="absolute left-3 top-2.5 text-gray-400">
+                  {activeFX.find((fc) => fc.code === editCurrencyCode)?.symbol ?? '$'}
+                </span>
                 <input
                   type="number" min="0" step="0.01"
                   value={editAmount}
@@ -215,6 +260,12 @@ function RecurringWidget() {
                   className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-7 pr-3 py-2.5 text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
                 />
               </div>
+              {editCurrencyCode !== 'SGD' && editAmount && parseFloat(editAmount) > 0 && (() => {
+                const fx = activeFX.find((fc) => fc.code === editCurrencyCode)
+                if (!fx) return null
+                const sgd = Math.round(parseFloat(editAmount) * 100) / fx.rate
+                return <p className="text-xs text-primary-600 dark:text-primary-400 mt-1">= ${(sgd / 100).toFixed(2)} SGD</p>
+              })()}
             </div>
 
             <div>
@@ -262,7 +313,7 @@ function RecurringWidget() {
 export function Home() {
   const {
     transactions, categories, paymentMethods, preferences,
-    privacyMode, setPrivacyMode, isDemoMode,
+    privacyMode, setPrivacyMode, isDemoMode, foreignCurrencies,
   } = useAppStore()
   const { saveTransaction, removeTransaction, saveRecurring } = useData()
   const stats = useStats()
@@ -345,6 +396,9 @@ export function Home() {
         categoryId: data.category.id,
         subcategoryId: data.subcategoryId,
         amount: data.amount,
+        originalAmount: data.originalAmount,
+        originalCurrency: data.originalCurrency,
+        exchangeRate: data.exchangeRate,
         paymentMethodId: data.paymentMethodId,
         description: data.description,
         transactionDate: data.transactionDate,
@@ -362,6 +416,8 @@ export function Home() {
             name: data.description || data.category.name,
             amount: data.amount,
             currency: 'SGD',
+            original_amount: data.originalAmount ?? null,
+            original_currency: data.originalCurrency ?? null,
             category_id: data.category.id,
             subcategory_id: data.subcategoryId,
             payment_method_id: data.paymentMethodId,
@@ -507,6 +563,7 @@ export function Home() {
                 categories={categories}
                 subcategories={subcategoryMap}
                 paymentMethods={sortedPaymentMethods}
+                foreignCurrencies={foreignCurrencies}
                 defaultPaymentMethodId={preferences?.default_payment_method_id}
                 recentCategoryIds={recentCategoryIds}
                 onSave={handleSave}
@@ -524,6 +581,7 @@ export function Home() {
                 categories={categories}
                 subcategories={subcategoryMap}
                 paymentMethods={sortedPaymentMethods}
+                foreignCurrencies={foreignCurrencies}
                 defaultPaymentMethodId={preferences?.default_payment_method_id}
                 recentCategoryIds={recentCategoryIds}
                 onSave={handleSave}

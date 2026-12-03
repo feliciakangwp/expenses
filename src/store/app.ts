@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { User } from '@supabase/supabase-js'
-import type { Transaction, Category, PaymentMethod, UserPreferences, Budget, Investment, RecurringExpense } from '@/types'
+import type { Transaction, Category, PaymentMethod, UserPreferences, Budget, Investment, RecurringExpense, ForeignCurrency } from '@/types'
 import { DEMO_CATEGORIES, DEMO_TRANSACTIONS, DEMO_PAYMENT_METHODS, DEMO_BUDGETS, enrichDemoTransactions } from '@/data/demo'
 import { isSupabaseConfigured } from '@/lib/supabase'
 
@@ -19,6 +19,7 @@ interface AppState {
   budgets: Budget[]
   investments: Investment[]
   recurringExpenses: RecurringExpense[]
+  foreignCurrencies: ForeignCurrency[]
   preferences: UserPreferences | null
 
   // UI
@@ -53,6 +54,10 @@ interface AppState {
   addRecurringExpense: (r: RecurringExpense) => void
   updateRecurringExpense: (r: RecurringExpense) => void
   removeRecurringExpense: (id: string) => void
+  setForeignCurrencies: (fc: ForeignCurrency[]) => void
+  addForeignCurrency: (fc: ForeignCurrency) => void
+  updateForeignCurrency: (fc: ForeignCurrency) => void
+  removeForeignCurrency: (id: string) => void
   setPreferences: (p: UserPreferences) => void
   setPrivacyMode: (val: boolean) => void
   setTheme: (t: 'light' | 'dark' | 'system') => void
@@ -73,6 +78,7 @@ export const useAppStore = create<AppState>()(
       budgets: [],
       investments: [],
       recurringExpenses: [],
+      foreignCurrencies: [],
       preferences: null,
       privacyMode: false,
       theme: 'system',
@@ -108,6 +114,10 @@ export const useAppStore = create<AppState>()(
       addRecurringExpense: (r) => set((s) => ({ recurringExpenses: [...s.recurringExpenses, r] })),
       updateRecurringExpense: (r) => set((s) => ({ recurringExpenses: s.recurringExpenses.map((x) => (x.id === r.id ? r : x)) })),
       removeRecurringExpense: (id) => set((s) => ({ recurringExpenses: s.recurringExpenses.filter((x) => x.id !== id) })),
+      setForeignCurrencies: (foreignCurrencies) => set({ foreignCurrencies }),
+      addForeignCurrency: (fc) => set((s) => ({ foreignCurrencies: [...s.foreignCurrencies, fc] })),
+      updateForeignCurrency: (fc) => set((s) => ({ foreignCurrencies: s.foreignCurrencies.map((x) => (x.id === fc.id ? fc : x)) })),
+      removeForeignCurrency: (id) => set((s) => ({ foreignCurrencies: s.foreignCurrencies.filter((x) => x.id !== id) })),
       setBudgetForMonth: (year, month, amount) =>
         set((s) => {
           const existing = s.budgets.find(
@@ -207,6 +217,7 @@ export const useAppStore = create<AppState>()(
         investments: s.isDemoMode ? s.investments : [],
         recurringExpenses: s.isDemoMode ? s.recurringExpenses : [],
         paymentMethods: s.isDemoMode ? s.paymentMethods : [],
+        foreignCurrencies: s.foreignCurrencies,
       }),
     }
   )

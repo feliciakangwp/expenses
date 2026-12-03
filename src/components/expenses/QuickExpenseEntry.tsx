@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronDown, ChevronUp, Check, CreditCard, Calendar, MessageSquare, Plus } from 'lucide-react'
-import type { Category, PaymentMethod, Subcategory } from '@/types'
+import type { Category, ForeignCurrency, PaymentMethod, Subcategory } from '@/types'
 
 import { CategoryPicker } from './CategoryPicker'
 import { Button } from '@/components/ui/Button'
@@ -13,12 +13,16 @@ interface QuickExpenseEntryProps {
   categories: Category[]
   subcategories: Record<string, Subcategory[]>
   paymentMethods: PaymentMethod[]
+  foreignCurrencies?: ForeignCurrency[]
   defaultPaymentMethodId?: string | null
   recentCategoryIds?: string[]
   onSave: (data: {
     category: Category
     subcategoryId: string | null
     amount: number
+    originalAmount: number | null
+    originalCurrency: string | null
+    exchangeRate: number | null
     paymentMethodId: string | null
     fromSavings: boolean
     description: string
@@ -34,12 +38,14 @@ export function QuickExpenseEntry({
   categories,
   subcategories,
   paymentMethods,
+  foreignCurrencies = [],
   defaultPaymentMethodId,
   recentCategoryIds = [],
   onSave,
 }: QuickExpenseEntryProps) {
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null)
   const [amount, setAmount] = useState('0')
+  const [selectedCurrencyCode, setSelectedCurrencyCode] = useState<string>('SGD')
   const [paymentMethodId, setPaymentMethodId] = useState<string | null>(defaultPaymentMethodId ?? null)
   const [subcategoryId, setSubcategoryId] = useState<string | null>(null)
   const [description, setDescription] = useState('')
@@ -52,8 +58,16 @@ export function QuickExpenseEntry({
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
-  const cents = parseCentsFromString(amount)
+  const activeForeignCurrencies = foreignCurrencies.filter((fc) => fc.is_active)
+  const selectedFX = activeForeignCurrencies.find((fc) => fc.code === selectedCurrencyCode) ?? null
+
+  // Convert input amount to SGD cents
+  const inputCents = parseCentsFromString(amount)
+  const sgdCents = selectedFX ? Math.round(inputCents / selectedFX.rate) : inputCents
+  const cents = sgdCents
+
   const canSave = selectedCategory !== null && cents > 0
+  const currencySymbol = selectedFX ? selectedFX.symbol : '$'
 
   const handleSave = async () => {
     if (!canSave || !selectedCategory) return
@@ -63,6 +77,9 @@ export function QuickExpenseEntry({
         category: selectedCategory,
         subcategoryId,
         amount: cents,
+        originalAmount: selectedFX ? inputCents : null,
+        originalCurrency: selectedFX ? selectedFX.code : null,
+        exchangeRate: selectedFX ? selectedFX.rate : null,
         paymentMethodId: fromSavings ? null : paymentMethodId,
         fromSavings,
         description,
@@ -110,10 +127,45 @@ export function QuickExpenseEntry({
         />
       </div>
 
+      {/* Currency Selector — only shown when active foreign currencies exist */}
+      {activeForeignCurrencies.length > 0 && (
+        <div className="px-5">
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setSelectedCurrencyCode('SGD')}
+              className={cn(
+                'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
+                selectedCurrencyCode === 'SGD'
+                  ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+              )}
+            >
+              $ SGD
+            </button>
+            {activeForeignCurrencies.map((fc) => (
+              <button
+                key={fc.id}
+                onClick={() => setSelectedCurrencyCode(fc.code)}
+                className={cn(
+                  'rounded-xl px-3 py-1.5 text-sm font-medium transition-all',
+                  selectedCurrencyCode === fc.code
+                    ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
+                    : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+                )}
+              >
+                {fc.symbol} {fc.code}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Amount Input — native keyboard on all devices */}
       <div className="px-5">
         <div className="relative">
-          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-gray-400">$</span>
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-gray-400">
+            {currencySymbol}
+          </span>
           <input
             type="text"
             inputMode="decimal"
@@ -124,10 +176,17 @@ export function QuickExpenseEntry({
             className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-10 pr-4 py-4 md:py-3 text-3xl font-bold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none focus:ring-2 focus:ring-primary-500/50"
           />
         </div>
-        <p className="text-xs text-gray-400 text-center mt-1.5">
-          <span className="md:hidden">Tap above to enter amount</span>
-          <span className="hidden md:inline">Type amount · Press <kbd className="rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] font-mono">↵</kbd> to save</span>
-        </p>
+        {selectedFX && inputCents > 0 && (
+          <p className="text-xs text-primary-600 dark:text-primary-400 text-center mt-1.5 font-medium">
+            = ${(sgdCents / 100).toFixed(2)} SGD
+          </p>
+        )}
+        {!selectedFX && (
+          <p className="text-xs text-gray-400 text-center mt-1.5">
+            <span className="md:hidden">Tap above to enter amount</span>
+            <span className="hidden md:inline">Type amount · Press <kbd className="rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] font-mono">↵</kbd> to save</span>
+          </p>
+        )}
       </div>
 
       {/* Payment Method — always visible */}
@@ -285,7 +344,9 @@ export function QuickExpenseEntry({
             ) : (
               <motion.span key="save" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 {canSave
-                  ? `Save $${amount === '0' ? '0.00' : amount}`
+                  ? selectedFX
+                    ? `Save ${selectedFX.symbol}${amount === '0' ? '0.00' : amount} (=$${(sgdCents / 100).toFixed(2)})`
+                    : `Save $${amount === '0' ? '0.00' : amount}`
                   : selectedCategory
                   ? 'Enter amount'
                   : 'Select a category'}

@@ -65,6 +65,9 @@ export function useData() {
       subcategoryId: string | null
       amount: number
       currency?: string
+      originalAmount?: number | null
+      originalCurrency?: string | null
+      exchangeRate?: number | null
       paymentMethodId: string | null
       description: string
       merchant?: string
@@ -84,9 +87,9 @@ export function useData() {
         subcategory_id: data.subcategoryId,
         amount: data.amount,
         currency: data.currency ?? 'SGD',
-        original_amount: null,
-        original_currency: null,
-        exchange_rate: null,
+        original_amount: data.originalAmount ?? null,
+        original_currency: data.originalCurrency ?? null,
+        exchange_rate: data.exchangeRate ?? null,
         description: data.description || null,
         merchant: data.merchant ?? null,
         payment_method_id: data.paymentMethodId,

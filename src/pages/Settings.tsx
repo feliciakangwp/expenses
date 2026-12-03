@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Moon, Sun, Monitor, Eye, EyeOff, LogOut, User, CreditCard, Trash2, Info, Shield, ChevronRight, Pencil, Plus, Check, X, Utensils, Car, Home, ShoppingBag, Dumbbell, HeartPulse, Sparkles, Laptop, Plane, Gamepad2, BookOpen, Users, HandHeart, ShieldIcon, Landmark, CircleEllipsis, Banknote, TrendingUp, Coffee, Gift, Baby, PawPrint, Zap, Music, Camera, Briefcase, Bus, Bike, Pizza, Wine, Film, ShoppingCart, Package, Stethoscope, Pill, Scissors, Shirt, Tv, Wifi, Phone, GraduationCap, Building2, Trees, Star, Heart, Wallet, PiggyBank, Receipt, Tag } from 'lucide-react'
+import { Moon, Sun, Monitor, Eye, EyeOff, LogOut, User, CreditCard, Trash2, Info, Shield, ChevronRight, Pencil, Plus, Check, X, Utensils, Car, Home, ShoppingBag, Dumbbell, HeartPulse, Sparkles, Laptop, Plane, Gamepad2, BookOpen, Users, HandHeart, ShieldIcon, Landmark, CircleEllipsis, Banknote, TrendingUp, Coffee, Gift, Baby, PawPrint, Zap, Music, Camera, Briefcase, Bus, Bike, Pizza, Wine, Film, ShoppingCart, Package, Stethoscope, Pill, Scissors, Shirt, Tv, Wifi, Phone, GraduationCap, Building2, Trees, Star, Heart, Wallet, PiggyBank, Receipt, Tag, Globe } from 'lucide-react'
 import { useAppStore } from '@/store/app'
 import type { AccentColor } from '@/store/app'
-import type { Category } from '@/types'
+import type { Category, ForeignCurrency } from '@/types'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -43,12 +43,19 @@ export function Settings() {
   const {
     user, isDemoMode, setDemoMode, theme, setTheme, privacyMode, setPrivacyMode,
     accentColor, setAccentColor, paymentMethods, categories,
+    foreignCurrencies, addForeignCurrency, updateForeignCurrency, removeForeignCurrency,
   } = useAppStore()
   const { signOut } = useAuth()
   const { savePaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory } = useData()
   const [signingOut, setSigningOut] = useState(false)
   const [showAddCard, setShowAddCard] = useState(false)
   const [newCardName, setNewCardName] = useState('')
+
+  // Foreign currencies state
+  const [showFXForm, setShowFXForm] = useState(false)
+  const [fxForm, setFxForm] = useState({ code: '', symbol: '', rate: '' })
+  const [editingFX, setEditingFX] = useState<ForeignCurrency | null>(null)
+  const [fxEditRate, setFxEditRate] = useState('')
 
   // Categories state
   const [editingCat, setEditingCat] = useState<Category | null>(null)
@@ -106,6 +113,36 @@ export function Settings() {
   const handleDeleteCat = async (cat: Category) => {
     if (!window.confirm(`Delete "${cat.name}"? Existing transactions won't be affected.`)) return
     await deleteCategory(cat.id)
+  }
+
+  const handleAddFX = () => {
+    const code = fxForm.code.trim().toUpperCase()
+    const symbol = fxForm.symbol.trim()
+    const rate = parseFloat(fxForm.rate)
+    if (!code || !symbol || isNaN(rate) || rate <= 0) return
+    if (editingFX) {
+      updateForeignCurrency({ ...editingFX, code, symbol, rate, is_active: editingFX.is_active })
+      setEditingFX(null)
+    } else {
+      addForeignCurrency({ id: generateId(), code, symbol, rate, is_active: true, created_at: nowSGT() })
+    }
+    setFxForm({ code: '', symbol: '', rate: '' })
+    setShowFXForm(false)
+  }
+
+  const handleEditFXRate = (fc: ForeignCurrency) => {
+    setEditingFX(fc)
+    setFxForm({ code: fc.code, symbol: fc.symbol, rate: String(fc.rate) })
+    setShowFXForm(true)
+  }
+
+  const handleToggleFX = (fc: ForeignCurrency) => {
+    updateForeignCurrency({ ...fc, is_active: !fc.is_active })
+  }
+
+  const handleDeleteFX = (fc: ForeignCurrency) => {
+    if (!window.confirm(`Delete ${fc.code} (${fc.symbol})? This won't affect existing transactions.`)) return
+    removeForeignCurrency(fc.id)
   }
 
   const handleSignOut = async () => {
@@ -308,6 +345,128 @@ export function Settings() {
                       autoFocus
                     />
                     <Button size="sm" onClick={handleAddCard} disabled={!newCardName.trim()}>Add</Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+
+            {/* Foreign Currencies */}
+            <Card>
+              <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Globe size={15} className="text-gray-500" />
+                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Foreign Currencies</h3>
+                </div>
+                <button
+                  onClick={() => { setEditingFX(null); setFxForm({ code: '', symbol: '', rate: '' }); setShowFXForm(true) }}
+                  className="text-xs font-medium text-primary-600 dark:text-primary-400"
+                >
+                  + Add
+                </button>
+              </div>
+
+              {foreignCurrencies.length === 0 && !showFXForm ? (
+                <div className="px-4 py-6 text-center text-sm text-gray-400">
+                  No foreign currencies added.<br />
+                  <span className="text-xs">Add currencies to convert expenses on entry.</span>
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
+                  {foreignCurrencies.map((fc) => (
+                    <div key={fc.id} className="flex items-center gap-3 px-4 py-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{fc.symbol} {fc.code}</span>
+                          <span className={cn(
+                            'text-[10px] font-semibold px-1.5 py-0.5 rounded-full',
+                            fc.is_active
+                              ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+                              : 'bg-gray-100 dark:bg-gray-800 text-gray-400'
+                          )}>
+                            {fc.is_active ? 'Active' : 'Off'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-400 mt-0.5">SGD 1 = {fc.symbol}{fc.rate}</p>
+                      </div>
+                      {/* Toggle active */}
+                      <button
+                        onClick={() => handleToggleFX(fc)}
+                        className={cn(
+                          'relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0',
+                          fc.is_active ? 'bg-primary-600' : 'bg-gray-200 dark:bg-gray-700'
+                        )}
+                        title={fc.is_active ? 'Disable' : 'Enable'}
+                      >
+                        <span className={cn('inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform', fc.is_active ? 'translate-x-4' : 'translate-x-0.5')} />
+                      </button>
+                      <button onClick={() => handleEditFXRate(fc)} className="text-gray-300 dark:text-gray-600 hover:text-primary-500 transition-colors">
+                        <Pencil size={14} />
+                      </button>
+                      <button onClick={() => handleDeleteFX(fc)} className="text-gray-300 dark:text-gray-600 hover:text-red-500 transition-colors">
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {showFXForm && (
+                <div className="px-4 pb-4 pt-3 border-t border-gray-100 dark:border-gray-800">
+                  <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 mb-3">
+                    {editingFX ? 'Edit Currency' : 'Add Currency'}
+                  </p>
+                  <div className="flex gap-2 mb-2">
+                    <div className="flex-1">
+                      <label className="block text-[10px] text-gray-500 mb-1">Code (e.g. MYR)</label>
+                      <input
+                        value={fxForm.code}
+                        onChange={(e) => setFxForm((f) => ({ ...f, code: e.target.value.toUpperCase().slice(0, 6) }))}
+                        placeholder="MYR"
+                        disabled={!!editingFX}
+                        className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50 disabled:opacity-50"
+                      />
+                    </div>
+                    <div className="w-24">
+                      <label className="block text-[10px] text-gray-500 mb-1">Symbol (e.g. RM)</label>
+                      <input
+                        value={fxForm.symbol}
+                        onChange={(e) => setFxForm((f) => ({ ...f, symbol: e.target.value.slice(0, 4) }))}
+                        placeholder="RM"
+                        disabled={!!editingFX}
+                        className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50 disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                  <div className="mb-3">
+                    <label className="block text-[10px] text-gray-500 mb-1">Exchange rate (1 SGD = ?)</label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2 text-xs text-gray-400">SGD 1 =</span>
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="0.001"
+                        value={fxForm.rate}
+                        onChange={(e) => setFxForm((f) => ({ ...f, rate: e.target.value }))}
+                        placeholder="3.2"
+                        className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-16 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50"
+                        autoFocus
+                      />
+                    </div>
+                    {fxForm.rate && parseFloat(fxForm.rate) > 0 && fxForm.symbol && (
+                      <p className="text-[10px] text-gray-400 mt-1">
+                        {fxForm.symbol || fxForm.code}{parseFloat(fxForm.rate).toFixed(2)} = $1 SGD
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={handleAddFX}
+                      disabled={!fxForm.code.trim() || !fxForm.symbol.trim() || !fxForm.rate || parseFloat(fxForm.rate) <= 0}
+                      className="flex-1 gap-1">
+                      <Check size={14} /> {editingFX ? 'Save' : 'Add'}
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => { setShowFXForm(false); setEditingFX(null) }} className="gap-1">
+                      <X size={14} /> Cancel
+                    </Button>
                   </div>
                 </div>
               )}
