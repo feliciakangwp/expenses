@@ -322,13 +322,12 @@ export function Insights() {
         const monthData = savingsHistory.find((m) => m.monthKey === monthKey)
         let savings: number
         let isActual: boolean
-        if (monthNum < currentMonth && monthData?.hasData) {
-          savings = monthData.actual
-          isActual = true
-        } else if (monthNum === currentMonth) {
+        if (monthNum <= currentMonth) {
+          // Past or current month — show actual if data exists, otherwise 0 (never project backwards)
           savings = monthData?.hasData ? monthData.actual : 0
           isActual = true
         } else {
+          // Future month — project using average
           savings = avgMonthlySavings
           isActual = false
         }
