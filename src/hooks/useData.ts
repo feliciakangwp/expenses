@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useAppStore } from '@/store/app'
 import type { AccentColor } from '@/store/app'
-import type { Transaction, Category, PaymentMethod, Investment, RecurringExpense } from '@/types'
+import type { Transaction, Category, ForeignCurrency, PaymentMethod, Investment, RecurringExpense } from '@/types'
 import { generateId, nowSGT } from '@/lib/utils'
 import { DEFAULT_CATEGORIES, DEFAULT_SUBCATEGORIES } from '@/data/categories'
 
@@ -11,6 +11,7 @@ export function useData() {
     user, isDemoMode,
     setTransactions, setCategories, setPaymentMethods, setBudgets,
     setInvestments, setRecurringExpenses,
+    setForeignCurrencies,
     addTransaction, updateTransaction, deleteTransaction,
     addCategory, updateCategory, removeCategory,
     addPaymentMethod, removePaymentMethod,
@@ -50,10 +51,13 @@ export function useData() {
       if (invRes.data) setInvestments(invRes.data as Investment[])
       if (recRes.data) setRecurringExpenses(recRes.data as RecurringExpense[])
 
-      // Load theme/accentColor from user metadata
+      // Load theme/accentColor/foreignCurrencies from user metadata
       const meta = currentUser.user_metadata
       if (meta?.theme) setTheme(meta.theme)
       if (meta?.accentColor) setAccentColor(meta.accentColor as AccentColor)
+      if (meta?.foreignCurrencies && Array.isArray(meta.foreignCurrencies)) {
+        setForeignCurrencies(meta.foreignCurrencies as ForeignCurrency[])
+      }
     } finally {
       setLoading(false)
     }
@@ -417,6 +421,15 @@ export function useData() {
     [isDemoMode, user]
   )
 
+  // Foreign currencies — sync to Supabase user metadata so they persist across devices
+  const saveForeignCurrencies = useCallback(
+    async (currencies: ForeignCurrency[]): Promise<void> => {
+      if (isDemoMode || !isSupabaseConfigured) return
+      await supabase.auth.updateUser({ data: { ...user?.user_metadata, foreignCurrencies: currencies } })
+    },
+    [isDemoMode, user]
+  )
+
   return {
     fetchAll,
     saveTransaction, editTransaction, removeTransaction, restoreTransaction,
@@ -425,6 +438,6 @@ export function useData() {
     saveBudget, saveCategoryBudget, deleteCategoryBudget,
     saveInvestment, editInvestment, deleteInvestment,
     saveRecurring, editRecurring, deleteRecurring,
-    savePreferences,
+    savePreferences, saveForeignCurrencies,
   }
 }

@@ -46,7 +46,7 @@ export function Settings() {
     foreignCurrencies, addForeignCurrency, updateForeignCurrency, removeForeignCurrency,
   } = useAppStore()
   const { signOut } = useAuth()
-  const { savePaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory } = useData()
+  const { savePaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory, saveForeignCurrencies } = useData()
   const [signingOut, setSigningOut] = useState(false)
   const [showAddCard, setShowAddCard] = useState(false)
   const [newCardName, setNewCardName] = useState('')
@@ -115,19 +115,25 @@ export function Settings() {
     await deleteCategory(cat.id)
   }
 
-  const handleAddFX = () => {
+  const handleAddFX = async () => {
     const code = fxForm.code.trim().toUpperCase()
     const symbol = fxForm.symbol.trim()
     const rate = parseFloat(fxForm.rate)
     if (!code || !symbol || isNaN(rate) || rate <= 0) return
+    let updated: ForeignCurrency[]
     if (editingFX) {
-      updateForeignCurrency({ ...editingFX, code, symbol, rate, is_active: editingFX.is_active })
+      const updated_fc = { ...editingFX, code, symbol, rate }
+      updateForeignCurrency(updated_fc)
+      updated = foreignCurrencies.map((fc) => fc.id === editingFX.id ? updated_fc : fc)
       setEditingFX(null)
     } else {
-      addForeignCurrency({ id: generateId(), code, symbol, rate, is_active: true, created_at: nowSGT() })
+      const newFX: ForeignCurrency = { id: generateId(), code, symbol, rate, is_active: true, created_at: nowSGT() }
+      addForeignCurrency(newFX)
+      updated = [...foreignCurrencies, newFX]
     }
     setFxForm({ code: '', symbol: '', rate: '' })
     setShowFXForm(false)
+    await saveForeignCurrencies(updated)
   }
 
   const handleEditFXRate = (fc: ForeignCurrency) => {
@@ -136,13 +142,18 @@ export function Settings() {
     setShowFXForm(true)
   }
 
-  const handleToggleFX = (fc: ForeignCurrency) => {
-    updateForeignCurrency({ ...fc, is_active: !fc.is_active })
+  const handleToggleFX = async (fc: ForeignCurrency) => {
+    const updated_fc = { ...fc, is_active: !fc.is_active }
+    updateForeignCurrency(updated_fc)
+    const updated = foreignCurrencies.map((x) => x.id === fc.id ? updated_fc : x)
+    await saveForeignCurrencies(updated)
   }
 
-  const handleDeleteFX = (fc: ForeignCurrency) => {
+  const handleDeleteFX = async (fc: ForeignCurrency) => {
     if (!window.confirm(`Delete ${fc.code} (${fc.symbol})? This won't affect existing transactions.`)) return
     removeForeignCurrency(fc.id)
+    const updated = foreignCurrencies.filter((x) => x.id !== fc.id)
+    await saveForeignCurrencies(updated)
   }
 
   const handleSignOut = async () => {
