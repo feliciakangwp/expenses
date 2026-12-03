@@ -41,7 +41,7 @@ const COLOR_OPTIONS = [
 
 export function Settings() {
   const {
-    user, isDemoMode, theme, setTheme, privacyMode, setPrivacyMode,
+    user, isDemoMode, setDemoMode, theme, setTheme, privacyMode, setPrivacyMode,
     accentColor, setAccentColor, paymentMethods, categories,
   } = useAppStore()
   const { signOut } = useAuth()
@@ -175,7 +175,15 @@ export function Settings() {
                 </>
               )}
             </div>
-            {!isDemoMode && (
+            {isDemoMode ? (
+              <Button
+                size="sm"
+                onClick={() => setDemoMode(false)}
+                className="hidden md:flex flex-shrink-0"
+              >
+                Sign In
+              </Button>
+            ) : (
               <Button
                 variant="ghost"
                 size="sm"
@@ -425,11 +433,18 @@ export function Settings() {
               <Card className="p-4">
                 <div className="flex gap-3">
                   <Info size={18} className="text-amber-500 flex-shrink-0 mt-0.5" />
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-1">Demo Mode Active</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      You're viewing sample data. Connect Supabase to save real transactions across devices.
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                      You're viewing sample data. Sign up or log in to save your real transactions across devices.
                     </p>
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setDemoMode(false)}
+                    >
+                      Sign Up / Log In
+                    </Button>
                   </div>
                 </div>
               </Card>
