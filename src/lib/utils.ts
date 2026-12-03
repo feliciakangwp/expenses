@@ -30,25 +30,33 @@ export function formatAmount(cents: number, privacyMode = false): string {
 }
 
 export function formatDate(dateStr: string): string {
-  const date = parseISO(dateStr)
-  if (isToday(date)) return 'Today'
-  if (isYesterday(date)) return 'Yesterday'
-  return format(date, 'd MMM yyyy')
+  const sgdDate = formatInTimeZone(parseISO(dateStr), TIMEZONE, 'yyyy-MM-dd')
+  const todayDate = formatInTimeZone(new Date(), TIMEZONE, 'yyyy-MM-dd')
+  const yesterdayDate = formatInTimeZone(new Date(Date.now() - 86400000), TIMEZONE, 'yyyy-MM-dd')
+  if (sgdDate === todayDate) return 'Today'
+  if (sgdDate === yesterdayDate) return 'Yesterday'
+  return formatInTimeZone(parseISO(dateStr), TIMEZONE, 'd MMM yyyy')
 }
 
 export function formatDateShort(dateStr: string): string {
-  const date = parseISO(dateStr)
-  return format(date, 'd MMM')
+  return formatInTimeZone(parseISO(dateStr), TIMEZONE, 'd MMM')
 }
 
 export function formatTime(dateStr: string): string {
-  const date = parseISO(dateStr)
-  return format(date, 'h:mm a')
+  return formatInTimeZone(parseISO(dateStr), TIMEZONE, 'h:mm a')
 }
 
 export function nowSGT(): string {
   const now = new Date()
-  return formatInTimeZone(now, TIMEZONE, "yyyy-MM-dd'T'HH:mm:ss")
+  // Include +08:00 offset so PostgreSQL/Supabase stores the value in the correct UTC equivalent
+  // rather than interpreting the wall-clock time as UTC.
+  return formatInTimeZone(now, TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssxxx")
+}
+
+/** Combine a user-picked date string (yyyy-MM-dd) with the current SGT wall-clock time. */
+export function toSGTDatetime(dateStr: string): string {
+  const timeStr = formatInTimeZone(new Date(), TIMEZONE, 'HH:mm:ssxxx')
+  return `${dateStr}T${timeStr}`
 }
 
 export function todaySGT(): string {
@@ -92,7 +100,7 @@ export function groupTransactionsByDate<T extends { transaction_date: string }>(
 ): Map<string, T[]> {
   const groups = new Map<string, T[]>()
   for (const t of transactions) {
-    const date = t.transaction_date.split('T')[0]
+    const date = formatInTimeZone(parseISO(t.transaction_date), TIMEZONE, 'yyyy-MM-dd')
     if (!groups.has(date)) groups.set(date, [])
     groups.get(date)!.push(t)
   }

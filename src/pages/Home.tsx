@@ -11,9 +11,10 @@ import { Card } from '@/components/ui/Card'
 import { Sheet } from '@/components/ui/Sheet'
 import { useToast } from '@/components/ui/Toast'
 import type { Transaction, Subcategory, RecurringExpense, Frequency } from '@/types'
-import { getMonthRange, generateId, nowSGT } from '@/lib/utils'
+import { getMonthRange, generateId, nowSGT, toSGTDatetime } from '@/lib/utils'
 import { DEFAULT_SUBCATEGORIES } from '@/data/categories'
 import { format, parseISO, addWeeks, addMonths, addYears } from 'date-fns'
+import { formatInTimeZone } from 'date-fns-tz'
 
 function advanceDate(date: string, freq: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'): string {
   const d = parseISO(date)
@@ -369,7 +370,7 @@ export function Home() {
   const topCategories = useMemo(() => {
     const expenses = transactions.filter((t) => {
       if (t.type !== 'expense') return false
-      const date = t.transaction_date.split('T')[0]
+      const date = formatInTimeZone(parseISO(t.transaction_date), 'Asia/Singapore', 'yyyy-MM-dd')
       return date >= monthStart && date <= monthEnd
     })
     const catMap = new Map<string, number>()

@@ -13,7 +13,7 @@ import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import { PeriodSelector, periodToRange } from '@/components/ui/PeriodSelector'
 import { useToast } from '@/components/ui/Toast'
 import type { Transaction, Investment, RecurringExpense, Frequency, Category } from '@/types'
-import { formatDate, generateId, nowSGT } from '@/lib/utils'
+import { formatDate, generateId, nowSGT, todaySGT } from '@/lib/utils'
 import { groupTransactionsByDate } from '@/lib/utils'
 import { format, differenceInDays, parseISO } from 'date-fns'
 
@@ -1216,7 +1216,7 @@ export function Transactions() {
   }, [tab])
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
-  const today = now.toISOString().split('T')[0]
+  const today = todaySGT()
   const [search, setSearch] = useState('')
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
   const [txEditMode, setTxEditMode] = useState(false)

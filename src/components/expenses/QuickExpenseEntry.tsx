@@ -5,9 +5,8 @@ import type { Category, ForeignCurrency, PaymentMethod, Subcategory } from '@/ty
 
 import { CategoryPicker } from './CategoryPicker'
 import { Button } from '@/components/ui/Button'
-import { cn } from '@/lib/utils'
+import { cn, todaySGT, toSGTDatetime, parseCentsFromString } from '@/lib/utils'
 import { format } from 'date-fns'
-import { parseCentsFromString } from '@/lib/utils'
 
 interface QuickExpenseEntryProps {
   categories: Category[]
@@ -49,7 +48,7 @@ export function QuickExpenseEntry({
   const [paymentMethodId, setPaymentMethodId] = useState<string | null>(defaultPaymentMethodId ?? null)
   const [subcategoryId, setSubcategoryId] = useState<string | null>(null)
   const [description, setDescription] = useState('')
-  const [transactionDate, setTransactionDate] = useState(format(new Date(), "yyyy-MM-dd"))
+  const [transactionDate, setTransactionDate] = useState(todaySGT())
   const [isRecurring, setIsRecurring] = useState(false)
   const [recurringFreq, setRecurringFreq] = useState<'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'>('monthly')
   const [recurringEndDate, setRecurringEndDate] = useState<string>('')
@@ -83,7 +82,7 @@ export function QuickExpenseEntry({
         paymentMethodId: fromSavings ? null : paymentMethodId,
         fromSavings,
         description,
-        transactionDate: `${transactionDate}T${format(new Date(), 'HH:mm:ss')}`,
+        transactionDate: toSGTDatetime(transactionDate),
         isNeeds: selectedCategory.is_needs,
         isRecurring,
         recurringFrequency: recurringFreq,

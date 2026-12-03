@@ -9,7 +9,7 @@ import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import { Button } from '@/components/ui/Button'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { PeriodSelector, periodToRange } from '@/components/ui/PeriodSelector'
-import { cn } from '@/lib/utils'
+import { cn, todaySGT } from '@/lib/utils'
 import { useToast } from '@/components/ui/Toast'
 import { format } from 'date-fns'
 
@@ -45,7 +45,7 @@ export function Budget() {
 
   const { start: monthStart, end: monthEnd } = periodToRange(year, month)
   const selectedDate = new Date(year, month - 1, 1)
-  const today = now.toISOString().split('T')[0]
+  const today = todaySGT()
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1
   // Never count transactions dated in the future — cap at today
   const spendCutoff = today < monthEnd ? today : monthEnd
