@@ -51,8 +51,11 @@ export function useData() {
       if (invRes.data) setInvestments(invRes.data as Investment[])
       if (recRes.data) setRecurringExpenses(recRes.data as RecurringExpense[])
 
-      // Load theme/accentColor/foreignCurrencies from user metadata
-      const meta = currentUser.user_metadata
+      // Load theme/accentColor/foreignCurrencies from user metadata.
+      // getUser() makes a live server request so we always get fresh metadata,
+      // avoiding the stale cached session that getSession() can return on other devices.
+      const { data: { user: freshUser } } = await supabase.auth.getUser()
+      const meta = freshUser?.user_metadata ?? currentUser.user_metadata
       if (meta?.theme) setTheme(meta.theme)
       if (meta?.accentColor) setAccentColor(meta.accentColor as AccentColor)
       if (meta?.foreignCurrencies && Array.isArray(meta.foreignCurrencies)) {
