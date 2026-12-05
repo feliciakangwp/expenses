@@ -159,10 +159,9 @@ export function Insights() {
 
   const categoryTransactions = useMemo(() => {
     if (!selectedCategoryId) return []
-    const today = todaySGT()
     return expenses
-      .filter((t) => t.category_id === selectedCategoryId && t.transaction_date.split('T')[0] <= today)
-      .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
+      .filter((t) => t.category_id === selectedCategoryId)
+      .sort((a, b) => a.transaction_date.localeCompare(b.transaction_date))
   }, [expenses, selectedCategoryId])
 
   const pmSpending = useMemo(() => {
@@ -751,28 +750,36 @@ export function Insights() {
                         {isOpen && (
                           <div className="bg-gray-50/60 dark:bg-gray-800/20 divide-y divide-gray-100 dark:divide-gray-800/40">
                             {txns.length === 0 ? (
-                              <p className="pl-14 pr-4 py-3 text-xs text-gray-400">No paid transactions this period</p>
-                            ) : txns.map((t) => (
-                              <div key={t.id} className="flex items-center gap-3 pl-14 pr-4 py-3">
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex justify-between gap-2">
-                                    <span className="text-sm text-gray-700 dark:text-gray-300 truncate">
-                                      {t.description || t.merchant || cs.category.name}
-                                    </span>
-                                    <AmountDisplay cents={t.amount} size="md" />
-                                  </div>
-                                  <div className="flex items-center gap-1.5 mt-0.5">
-                                    <span className="text-xs text-gray-400">{format(parseISO(t.transaction_date.split('T')[0]), 'd MMM yyyy')}</span>
-                                    {t.payment_method?.name && (
-                                      <span className="text-xs text-gray-400">· {t.payment_method.name}</span>
-                                    )}
-                                    {t.subcategory?.name && (
-                                      <span className="text-xs text-gray-400">· {t.subcategory.name}</span>
-                                    )}
+                              <p className="pl-14 pr-4 py-3 text-xs text-gray-400">No transactions this period</p>
+                            ) : txns.map((t) => {
+                              const tDate = t.transaction_date.split('T')[0]
+                              const isPaid = tDate <= todaySGT()
+                              return (
+                                <div key={t.id} className="flex items-center gap-3 pl-14 pr-4 py-3">
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-sm text-gray-700 dark:text-gray-300 truncate">
+                                        {t.description || t.merchant || cs.category.name}
+                                      </span>
+                                      <AmountDisplay cents={t.amount} size="md" />
+                                    </div>
+                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                      {isPaid ? (
+                                        <span className="text-xs text-gray-400">Paid {format(parseISO(tDate), 'd MMM yyyy')}</span>
+                                      ) : (
+                                        <span className="text-xs font-medium text-amber-500 dark:text-amber-400">Due {format(parseISO(tDate), 'd MMM yyyy')}</span>
+                                      )}
+                                      {t.payment_method?.name && (
+                                        <span className="text-xs text-gray-400">· {t.payment_method.name}</span>
+                                      )}
+                                      {t.subcategory?.name && (
+                                        <span className="text-xs text-gray-400">· {t.subcategory.name}</span>
+                                      )}
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                            ))}
+                              )
+                            })}
                           </div>
                         )}
                       </div>
