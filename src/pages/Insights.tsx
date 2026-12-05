@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { subMonths, startOfMonth, endOfMonth, format, parseISO, eachDayOfInterval } from 'date-fns'
-import { ChevronRight, X, RefreshCw, TrendingUp, TrendingDown } from 'lucide-react'
+import { ChevronRight, ChevronDown, ChevronUp, X, RefreshCw, TrendingUp, TrendingDown } from 'lucide-react'
 
 const PM_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#3b82f6', '#ec4899', '#14b8a6', '#f97316', '#a855f7']
 import { useAppStore } from '@/store/app'
@@ -51,6 +51,8 @@ export function Insights() {
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [rangeMonths, setRangeMonths] = useState<RangeMonths>(1)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  const [recurringListExpanded, setRecurringListExpanded] = useState(false)
+  const [recSort, setRecSort] = useState<'amount' | 'category' | 'date'>('amount')
 
   const { start, end } = useMemo(() => {
     const endMonthDate = new Date(year, month - 1, 1)
@@ -185,6 +187,18 @@ export function Insights() {
     const active = recurringExpenses.filter(
       (r) => r.is_active && (!r.end_date || r.end_date >= today)
     )
+
+    // Split: short-cycle (weekly/biweekly/monthly) vs periodic (quarterly/annual)
+    const shortCycle = active.filter((r) => ['weekly', 'biweekly', 'monthly'].includes(r.frequency))
+    const periodic   = active.filter((r) => ['quarterly', 'annual'].includes(r.frequency))
+
+    const monthlyOnly = shortCycle.reduce((s, r) => s + toMonthly(r.amount, r.frequency), 0)
+    const annualOnly  = periodic.reduce((s, r) => {
+      if (r.frequency === 'annual')    return s + r.amount
+      if (r.frequency === 'quarterly') return s + r.amount * 4
+      return s
+    }, 0)
+    // Blended average across everything
     const totalMonthly = active.reduce((s, r) => s + toMonthly(r.amount, r.frequency), 0)
 
     const catMap = new Map<string, { name: string; color: string; monthly: number; count: number }>()
@@ -204,9 +218,9 @@ export function Insights() {
     const activeWithCat = active.map((r) => ({
       ...r,
       resolvedCategory: categories.find((c) => c.id === r.category_id) ?? r.category,
-    })).sort((a, b) => toMonthly(b.amount, b.frequency) - toMonthly(a.amount, a.frequency))
+    }))
 
-    return { active, totalMonthly, byCategory, activeWithCat }
+    return { active, totalMonthly, monthlyOnly, annualOnly, byCategory, activeWithCat }
   }, [recurringExpenses, categories])
 
   // ── Savings tab data ─────────────────────────────────────────────────────
@@ -558,7 +572,7 @@ export function Insights() {
 
             {recurringData.active.length > 0 && (
               <Card className="p-4 md:col-span-2">
-                <div className="flex items-start justify-between mb-4">
+                <div className="flex items-start justify-between mb-3">
                   <div>
                     <div className="flex items-center gap-1.5 mb-0.5">
                       <RefreshCw size={14} className="text-primary-500" />
@@ -568,7 +582,20 @@ export function Insights() {
                   </div>
                   <div className="text-right">
                     <AmountDisplay cents={Math.round(recurringData.totalMonthly)} size="lg" />
-                    <p className="text-xs text-gray-400 mt-0.5">estimated / month</p>
+                    <p className="text-xs text-gray-400 mt-0.5">avg / month</p>
+                  </div>
+                </div>
+                {/* Monthly vs Annual breakdown */}
+                <div className="flex gap-2 mb-4">
+                  <div className="flex-1 rounded-xl bg-blue-50 dark:bg-blue-900/20 px-3 py-2">
+                    <p className="text-[10px] text-blue-500 dark:text-blue-400 font-medium uppercase tracking-wide mb-0.5">Monthly</p>
+                    <AmountDisplay cents={Math.round(recurringData.monthlyOnly)} size="sm" />
+                    <p className="text-[10px] text-gray-400 mt-0.5">weekly/monthly only</p>
+                  </div>
+                  <div className="flex-1 rounded-xl bg-amber-50 dark:bg-amber-900/20 px-3 py-2">
+                    <p className="text-[10px] text-amber-500 dark:text-amber-400 font-medium uppercase tracking-wide mb-0.5">Annual</p>
+                    <AmountDisplay cents={Math.round(recurringData.annualOnly)} size="sm" />
+                    <p className="text-[10px] text-gray-400 mt-0.5">quarterly/annual total</p>
                   </div>
                 </div>
 
@@ -606,33 +633,63 @@ export function Insights() {
                   </div>
                 )}
 
-                <div className="flex flex-col gap-2">
-                  {recurringData.activeWithCat.map((r) => (
-                    <div key={r.id} className="flex items-center gap-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 px-3 py-2.5">
-                      {r.resolvedCategory && (
-                        <CategoryIcon icon={r.resolvedCategory.icon} color={r.resolvedCategory.color} size="sm" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{r.name}</p>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-xs text-gray-400">{FREQ_LABEL[r.frequency] ?? r.frequency}</span>
-                          {r.end_date && (
-                            <>
-                              <span className="text-gray-200 dark:text-gray-700">·</span>
-                              <span className="text-xs text-gray-400">ends {r.end_date}</span>
-                            </>
+                {/* Sort + collapse toggle */}
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex gap-1">
+                    {(['amount', 'category', 'date'] as const).map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setRecSort(s)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${recSort === s ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+                      >
+                        {s === 'amount' ? 'Amount' : s === 'category' ? 'Category' : 'Next date'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setRecurringListExpanded((v) => !v)}
+                    className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  >
+                    <span>{recurringListExpanded ? 'Collapse' : `Show ${recurringData.activeWithCat.length}`}</span>
+                    {recurringListExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
+                </div>
+
+                {recurringListExpanded && (
+                  <div className="flex flex-col gap-2">
+                    {[...recurringData.activeWithCat].sort((a, b) => {
+                      if (recSort === 'amount') return toMonthly(b.amount, b.frequency) - toMonthly(a.amount, a.frequency)
+                      if (recSort === 'category') return (a.resolvedCategory?.name ?? '').localeCompare(b.resolvedCategory?.name ?? '')
+                      return a.next_payment_date.localeCompare(b.next_payment_date)
+                    }).map((r) => (
+                      <div key={r.id} className="flex items-center gap-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 px-3 py-2.5">
+                        {r.resolvedCategory && (
+                          <CategoryIcon icon={r.resolvedCategory.icon} color={r.resolvedCategory.color} size="sm" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{r.name}</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="text-xs text-gray-400">{FREQ_LABEL[r.frequency] ?? r.frequency}</span>
+                            <span className="text-gray-200 dark:text-gray-700">·</span>
+                            <span className="text-xs text-gray-400">next {r.next_payment_date}</span>
+                            {r.end_date && (
+                              <>
+                                <span className="text-gray-200 dark:text-gray-700">·</span>
+                                <span className="text-xs text-gray-400">ends {r.end_date}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <AmountDisplay cents={r.amount} size="md" />
+                          {r.frequency !== 'monthly' && (
+                            <p className="text-xs text-gray-400 mt-0.5">{fmt(Math.round(toMonthly(r.amount, r.frequency)))}/mo</p>
                           )}
                         </div>
                       </div>
-                      <div className="text-right flex-shrink-0">
-                        <AmountDisplay cents={r.amount} size="md" />
-                        {r.frequency !== 'monthly' && (
-                          <p className="text-xs text-gray-400 mt-0.5">{fmt(Math.round(toMonthly(r.amount, r.frequency)))}/mo</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </Card>
             )}
 
