@@ -1022,9 +1022,11 @@ function InvestmentsTab() {
                         {inv.option_type.toUpperCase()}
                       </span>
                     )}
-                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isOpt ? 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'}`}>
-                      {isOpt ? 'Premium' : 'Open'}
-                    </span>
+                    {isOpt && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400">
+                        Premium
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                     {isOpt
@@ -1063,9 +1065,6 @@ function InvestmentsTab() {
                 {closed.map((inv) => {
                   const isOpt = (inv.investment_type ?? 'stock') === 'options'
                   const pnl = positionPnl(inv)
-                  const closedLabel = isOpt
-                    ? inv.is_expired ? 'Expired' : 'Closed'
-                    : 'Closed'
                   const subtext = isOpt
                     ? inv.is_expired
                       ? `Premium $${fmtPx(inv.buy_price)} × ${inv.quantity} → Expired worthless`
@@ -1090,7 +1089,6 @@ function InvestmentsTab() {
                               {inv.option_type.toUpperCase()}
                             </span>
                           )}
-                          <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-full">{closedLabel}</span>
                         </div>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{subtext}</p>
                       </div>
