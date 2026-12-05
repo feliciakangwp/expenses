@@ -639,6 +639,7 @@ function InvestmentsTab() {
   const [editInv, setEditInv] = useState<Investment | null>(null)
   const [sort, setSort] = useState<InvSort>('newest')
   const [closedExpanded, setClosedExpanded] = useState(false)
+  const [walletTxExpanded, setWalletTxExpanded] = useState(false)
 
   // ── Investment Wallet ──
   const [walletOpen, setWalletOpen] = useState(false)
@@ -821,23 +822,34 @@ function InvestmentsTab() {
   // Wallet card — shown always
   const WalletCard = (
     <div className="rounded-2xl bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
-      <div className="px-4 py-3 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
+      <div className="px-4 py-3 flex items-center justify-between">
         <div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5">Investment Wallet</p>
           <p className={`text-xl font-bold ${walletBalance < 0 ? 'text-red-500' : 'text-gray-900 dark:text-gray-50'}`}>
             {walletBalance < 0 ? '-' : ''}${Math.abs(walletBalance / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
         </div>
-        <button
-          onClick={() => setWalletOpen(true)}
-          className="flex items-center gap-1 rounded-xl bg-primary-600 text-white px-3 py-1.5 text-xs font-medium"
-        >
-          <Plus size={12} />
-          Add
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setWalletOpen(true)}
+            className="flex items-center gap-1 rounded-xl bg-primary-600 text-white px-3 py-1.5 text-xs font-medium"
+          >
+            <Plus size={12} />
+            Add
+          </button>
+        </div>
       </div>
-      {walletEntries.length > 0 ? (
-        <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
+      {walletEntries.length > 0 && (
+        <button
+          onClick={() => setWalletTxExpanded((v) => !v)}
+          className="w-full flex items-center justify-between px-4 py-2 border-t border-gray-100 dark:border-gray-800 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
+        >
+          <span>{walletEntries.length} transaction{walletEntries.length !== 1 ? 's' : ''}</span>
+          {walletTxExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+      )}
+      {walletTxExpanded && walletEntries.length > 0 ? (
+        <div className="divide-y divide-gray-50 dark:divide-gray-800/50 border-t border-gray-100 dark:border-gray-800">
           {walletEntries.slice(0, 8).map((e) => {
             const isAuto = e.notes?.startsWith('inv:')
             const isOutflow = e.is_fixed === false
@@ -889,9 +901,7 @@ function InvestmentsTab() {
             <p className="text-xs text-gray-400 text-center py-2">{walletEntries.length - 8} more entries</p>
           )}
         </div>
-      ) : (
-        <p className="text-xs text-gray-400 text-center py-4">No entries yet — tap Add to deposit cash into your wallet</p>
-      )}
+      ) : null}
     </div>
   )
 
