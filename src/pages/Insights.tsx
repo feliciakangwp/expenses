@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { subMonths, startOfMonth, endOfMonth, format, parseISO, eachDayOfInterval } from 'date-fns'
-import { ChevronRight, ChevronDown, ChevronUp, X, RefreshCw, TrendingUp, TrendingDown } from 'lucide-react'
+import { ChevronDown, ChevronUp, RefreshCw, TrendingUp, TrendingDown } from 'lucide-react'
 
 const PM_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#3b82f6', '#ec4899', '#14b8a6', '#f97316', '#a855f7']
 import { useAppStore } from '@/store/app'
@@ -11,7 +11,7 @@ import { Card } from '@/components/ui/Card'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { PeriodSelector, periodToRange } from '@/components/ui/PeriodSelector'
-import { cn } from '@/lib/utils'
+import { cn, todaySGT } from '@/lib/utils'
 
 type RangeMonths = 1 | 3 | 6 | 12
 const RANGES: { value: RangeMonths; label: string }[] = [
@@ -159,8 +159,9 @@ export function Insights() {
 
   const categoryTransactions = useMemo(() => {
     if (!selectedCategoryId) return []
+    const today = todaySGT()
     return expenses
-      .filter((t) => t.category_id === selectedCategoryId)
+      .filter((t) => t.category_id === selectedCategoryId && t.transaction_date.split('T')[0] <= today)
       .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
   }, [expenses, selectedCategoryId])
 
@@ -725,76 +726,58 @@ export function Insights() {
                 </div>
 
                 <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
-                  {catSpending.map((cs) => (
-                    <button
-                      key={cs.category.id}
-                      onClick={() => setSelectedCategoryId(selectedCategoryId === cs.category.id ? null : cs.category.id)}
-                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors text-left"
-                    >
-                      <CategoryIcon icon={cs.category.icon} color={cs.category.color} size="sm" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex justify-between mb-1">
-                          <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{cs.category.name}</span>
-                          <AmountDisplay cents={cs.amount} size="md" />
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1 rounded-full bg-gray-100 dark:bg-gray-800">
-                            <div
-                              className="h-1 rounded-full transition-all"
-                              style={{ width: `${cs.percentage}%`, backgroundColor: cs.category.color }}
-                            />
+                  {catSpending.map((cs) => {
+                    const isOpen = selectedCategoryId === cs.category.id
+                    const txns = isOpen ? categoryTransactions : []
+                    return (
+                      <div key={cs.category.id}>
+                        <button
+                          onClick={() => setSelectedCategoryId(isOpen ? null : cs.category.id)}
+                          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors text-left"
+                        >
+                          <CategoryIcon icon={cs.category.icon} color={cs.category.color} size="sm" />
+                          <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+                            <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{cs.category.name}</span>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <span className="text-xs text-gray-400">{cs.percentage.toFixed(0)}%</span>
+                              <AmountDisplay cents={cs.amount} size="md" />
+                            </div>
                           </div>
-                          <span className="text-xs text-gray-400 w-7 text-right">{cs.percentage.toFixed(0)}%</span>
-                        </div>
+                          {isOpen
+                            ? <ChevronUp size={14} className="text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                            : <ChevronDown size={14} className="text-gray-300 dark:text-gray-600 flex-shrink-0" />
+                          }
+                        </button>
+                        {isOpen && (
+                          <div className="bg-gray-50/60 dark:bg-gray-800/20 divide-y divide-gray-100 dark:divide-gray-800/40">
+                            {txns.length === 0 ? (
+                              <p className="pl-14 pr-4 py-3 text-xs text-gray-400">No paid transactions this period</p>
+                            ) : txns.map((t) => (
+                              <div key={t.id} className="flex items-center gap-3 pl-14 pr-4 py-3">
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex justify-between gap-2">
+                                    <span className="text-sm text-gray-700 dark:text-gray-300 truncate">
+                                      {t.description || t.merchant || cs.category.name}
+                                    </span>
+                                    <AmountDisplay cents={t.amount} size="md" />
+                                  </div>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    <span className="text-xs text-gray-400">{format(parseISO(t.transaction_date.split('T')[0]), 'd MMM yyyy')}</span>
+                                    {t.payment_method?.name && (
+                                      <span className="text-xs text-gray-400">· {t.payment_method.name}</span>
+                                    )}
+                                    {t.subcategory?.name && (
+                                      <span className="text-xs text-gray-400">· {t.subcategory.name}</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <ChevronRight
-                        size={14}
-                        className={cn('text-gray-300 dark:text-gray-600 flex-shrink-0 transition-transform', selectedCategoryId === cs.category.id && 'rotate-90')}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </Card>
-            )}
-
-            {selectedCategory && categoryTransactions.length > 0 && (
-              <Card className="md:col-span-2">
-                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center gap-3">
-                  <CategoryIcon icon={selectedCategory.category.icon} color={selectedCategory.category.color} size="sm" />
-                  <div className="flex-1">
-                    <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{selectedCategory.category.name}</h3>
-                    <p className="text-xs text-gray-400">{categoryTransactions.length} transaction{categoryTransactions.length !== 1 ? 's' : ''}</p>
-                  </div>
-                  <AmountDisplay cents={selectedCategory.amount} size="md" />
-                  <button
-                    onClick={() => setSelectedCategoryId(null)}
-                    className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors ml-1"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-                <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
-                  {categoryTransactions.map((t) => (
-                    <div key={t.id} className="flex items-center gap-3 px-4 py-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-800 dark:text-gray-200 truncate">
-                            {t.description || t.merchant || selectedCategory.category.name}
-                          </span>
-                          <AmountDisplay cents={t.amount} size="md" />
-                        </div>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-xs text-gray-400">{format(parseISO(t.transaction_date.split('T')[0]), 'd MMM yyyy')}</span>
-                          {t.payment_method?.name && (
-                            <span className="text-xs text-gray-400">· {t.payment_method.name}</span>
-                          )}
-                          {t.subcategory?.name && (
-                            <span className="text-xs text-gray-400">· {t.subcategory.name}</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </Card>
             )}
