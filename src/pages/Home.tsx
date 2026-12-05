@@ -14,7 +14,6 @@ import type { Transaction, Subcategory, RecurringExpense, Frequency } from '@/ty
 import { getMonthRange, generateId, nowSGT, toSGTDatetime } from '@/lib/utils'
 import { DEFAULT_SUBCATEGORIES } from '@/data/categories'
 import { format, parseISO, addWeeks, addMonths, addYears } from 'date-fns'
-import { formatInTimeZone } from 'date-fns-tz'
 
 function advanceDate(date: string, freq: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'): string {
   const d = parseISO(date)
@@ -33,7 +32,7 @@ function RecurringWidget() {
   const { recurringExpenses, categories, transactions, foreignCurrencies } = useAppStore()
   const { saveTransaction, editRecurring, deleteRecurring } = useData()
   const { toast } = useToast()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const [editRec, setEditRec] = useState<RecurringExpense | null>(null)
   const [editAmount, setEditAmount] = useState('')
   const [editCurrencyCode, setEditCurrencyCode] = useState('SGD')
@@ -370,7 +369,7 @@ export function Home() {
   const topCategories = useMemo(() => {
     const expenses = transactions.filter((t) => {
       if (t.type !== 'expense') return false
-      const date = formatInTimeZone(parseISO(t.transaction_date), 'Asia/Singapore', 'yyyy-MM-dd')
+      const date = t.transaction_date.split('T')[0]
       return date >= monthStart && date <= monthEnd
     })
     const catMap = new Map<string, number>()
