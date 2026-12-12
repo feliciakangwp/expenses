@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useAppStore } from '@/store/app'
 import type { AccentColor } from '@/store/app'
-import type { Transaction, Category, ForeignCurrency, PaymentMethod, Investment, RecurringExpense } from '@/types'
+import type { Transaction, Category, ForeignCurrency, PaymentMethod, Investment, RecurringExpense, SavingsDeposit } from '@/types'
 import { generateId, nowSGT } from '@/lib/utils'
 import { DEFAULT_CATEGORIES, DEFAULT_SUBCATEGORIES } from '@/data/categories'
 
@@ -12,6 +12,7 @@ export function useData() {
     setTransactions, setCategories, setPaymentMethods, setBudgets,
     setInvestments, setRecurringExpenses,
     setForeignCurrencies,
+    setSavingsOpeningBalance, setSavingsDeposits,
     addTransaction, updateTransaction, deleteTransaction,
     addCategory, updateCategory, removeCategory,
     addPaymentMethod, removePaymentMethod,
@@ -60,6 +61,12 @@ export function useData() {
       if (meta?.accentColor) setAccentColor(meta.accentColor as AccentColor)
       if (meta?.foreignCurrencies && Array.isArray(meta.foreignCurrencies)) {
         setForeignCurrencies(meta.foreignCurrencies as ForeignCurrency[])
+      }
+      if (typeof meta?.savingsOpeningBalance === 'number') {
+        setSavingsOpeningBalance(meta.savingsOpeningBalance)
+      }
+      if (meta?.savingsDeposits && Array.isArray(meta.savingsDeposits)) {
+        setSavingsDeposits(meta.savingsDeposits as SavingsDeposit[])
       }
     } finally {
       setLoading(false)
@@ -433,6 +440,19 @@ export function useData() {
     [isDemoMode, user]
   )
 
+  // Savings — opening balance + deposit history, synced via user metadata
+  const saveSavingsData = useCallback(
+    async (openingBalance: number, deposits: SavingsDeposit[]): Promise<void> => {
+      setSavingsOpeningBalance(openingBalance)
+      setSavingsDeposits(deposits)
+      if (isDemoMode || !isSupabaseConfigured) return
+      await supabase.auth.updateUser({
+        data: { ...user?.user_metadata, savingsOpeningBalance: openingBalance, savingsDeposits: deposits },
+      })
+    },
+    [isDemoMode, user, setSavingsOpeningBalance, setSavingsDeposits]
+  )
+
   return {
     fetchAll,
     saveTransaction, editTransaction, removeTransaction, restoreTransaction,
@@ -441,6 +461,6 @@ export function useData() {
     saveBudget, saveCategoryBudget, deleteCategoryBudget,
     saveInvestment, editInvestment, deleteInvestment,
     saveRecurring, editRecurring, deleteRecurring,
-    savePreferences, saveForeignCurrencies,
+    savePreferences, saveForeignCurrencies, saveSavingsData,
   }
 }

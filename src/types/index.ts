@@ -133,6 +133,13 @@ export interface RecurringExpense {
   payment_method?: PaymentMethod
 }
 
+export interface SavingsDeposit {
+  id: string
+  amount: number      // cents
+  date: string        // yyyy-MM-dd
+  note: string | null
+}
+
 export interface ForeignCurrency {
   id: string
   code: string       // e.g. "MYR", "USD"

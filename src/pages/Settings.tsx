@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { Moon, Sun, Monitor, Eye, EyeOff, LogOut, User, CreditCard, Trash2, Info, Shield, ChevronRight, Pencil, Plus, Check, X, Utensils, Car, Home, ShoppingBag, Dumbbell, HeartPulse, Sparkles, Laptop, Plane, Gamepad2, BookOpen, Users, HandHeart, ShieldIcon, Landmark, CircleEllipsis, Banknote, TrendingUp, Coffee, Gift, Baby, PawPrint, Zap, Music, Camera, Briefcase, Bus, Bike, Pizza, Wine, Film, ShoppingCart, Package, Stethoscope, Pill, Scissors, Shirt, Tv, Wifi, Phone, GraduationCap, Building2, Trees, Star, Heart, Wallet, PiggyBank, Receipt, Tag, Globe } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
 import { useAppStore } from '@/store/app'
 import type { AccentColor } from '@/store/app'
-import type { Category, ForeignCurrency } from '@/types'
+import type { Category, ForeignCurrency, SavingsDeposit } from '@/types'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { useAuth } from '@/hooks/useAuth'
 import { useData } from '@/hooks/useData'
-import { cn, generateId, nowSGT } from '@/lib/utils'
+import { cn, generateId, nowSGT, todaySGT } from '@/lib/utils'
 import { isSupabaseConfigured } from '@/lib/supabase'
 
 const ICON_OPTIONS: { name: string; Icon: React.ElementType }[] = [
@@ -42,11 +43,47 @@ const COLOR_OPTIONS = [
 export function Settings() {
   const {
     user, isDemoMode, setDemoMode, theme, setTheme, privacyMode, setPrivacyMode,
-    accentColor, setAccentColor, paymentMethods, categories,
+    accentColor, setAccentColor, paymentMethods, categories, transactions,
     foreignCurrencies, addForeignCurrency, updateForeignCurrency, removeForeignCurrency,
+    savingsOpeningBalance, savingsDeposits,
   } = useAppStore()
   const { signOut } = useAuth()
-  const { savePaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory, saveForeignCurrencies } = useData()
+  const { savePaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory, saveForeignCurrencies, saveSavingsData } = useData()
+
+  // Savings state
+  const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
+  const [openingBalanceInput, setOpeningBalanceInput] = useState('')
+  const [showDepositForm, setShowDepositForm] = useState(false)
+  const [depositAmount, setDepositAmount] = useState('')
+  const [depositDate, setDepositDate] = useState(todaySGT())
+  const [depositNote, setDepositNote] = useState('')
+
+  const totalDrawdowns = transactions.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
+  const totalDeposits = savingsDeposits.reduce((s, d) => s + d.amount, 0)
+  const currentSavingsBalance = savingsOpeningBalance + totalDeposits - totalDrawdowns
+
+  const handleSaveOpeningBalance = async () => {
+    const amount = Math.round(parseFloat(openingBalanceInput) * 100)
+    if (isNaN(amount) || amount < 0) return
+    await saveSavingsData(amount, savingsDeposits)
+    setEditingOpeningBalance(false)
+  }
+
+  const handleAddDeposit = async () => {
+    const amount = Math.round(parseFloat(depositAmount) * 100)
+    if (!amount || amount <= 0) return
+    const deposit: SavingsDeposit = { id: generateId(), amount, date: depositDate, note: depositNote.trim() || null }
+    const newDeposits = [...savingsDeposits, deposit].sort((a, b) => b.date.localeCompare(a.date))
+    await saveSavingsData(savingsOpeningBalance, newDeposits)
+    setDepositAmount('')
+    setDepositNote('')
+    setDepositDate(todaySGT())
+    setShowDepositForm(false)
+  }
+
+  const handleDeleteDeposit = async (id: string) => {
+    await saveSavingsData(savingsOpeningBalance, savingsDeposits.filter((d) => d.id !== id))
+  }
   const [signingOut, setSigningOut] = useState(false)
   const [showAddCard, setShowAddCard] = useState(false)
   const [newCardName, setNewCardName] = useState('')
@@ -477,6 +514,143 @@ export function Settings() {
                     </Button>
                     <Button size="sm" variant="secondary" onClick={() => { setShowFXForm(false); setEditingFX(null) }} className="gap-1">
                       <X size={14} /> Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+
+            {/* Savings Account */}
+            <Card>
+              <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <PiggyBank size={15} className="text-emerald-500" />
+                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Savings Account</h3>
+                </div>
+                <button
+                  onClick={() => { setDepositDate(todaySGT()); setShowDepositForm(true) }}
+                  className="text-xs font-medium text-primary-600 dark:text-primary-400"
+                >
+                  + Deposit
+                </button>
+              </div>
+
+              {/* Opening balance row */}
+              <div className="px-4 py-3 border-b border-gray-50 dark:border-gray-800/50">
+                <p className="text-xs text-gray-400 dark:text-gray-500 mb-1.5">Opening balance (savings before using this app)</p>
+                {editingOpeningBalance ? (
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <span className="absolute left-3 top-2.5 text-sm text-gray-400">$</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={openingBalanceInput}
+                        onChange={(e) => setOpeningBalanceInput(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-7 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50"
+                        autoFocus
+                        onKeyDown={(e) => e.key === 'Enter' && handleSaveOpeningBalance()}
+                      />
+                    </div>
+                    <Button size="sm" onClick={handleSaveOpeningBalance} className="gap-1"><Check size={13} />Save</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setEditingOpeningBalance(false)} className="px-2"><X size={13} /></Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                      ${(savingsOpeningBalance / 100).toFixed(2)}
+                    </span>
+                    <button
+                      onClick={() => { setOpeningBalanceInput((savingsOpeningBalance / 100).toFixed(2)); setEditingOpeningBalance(true) }}
+                      className="text-gray-300 dark:text-gray-600 hover:text-primary-500 transition-colors"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Current balance */}
+              <div className={cn(
+                'px-4 py-3',
+                savingsDeposits.length > 0 ? 'border-b border-gray-50 dark:border-gray-800/50' : ''
+              )}>
+                <div className="flex items-center justify-between mb-0.5">
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Current balance</span>
+                  <span className={cn('text-base font-bold', currentSavingsBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500')}>
+                    ${(currentSavingsBalance / 100).toFixed(2)}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-400">Opening ${(savingsOpeningBalance / 100).toFixed(2)} + deposits ${(totalDeposits / 100).toFixed(2)} − drawdowns ${(totalDrawdowns / 100).toFixed(2)}</p>
+              </div>
+
+              {/* Deposits list */}
+              {savingsDeposits.length > 0 && (
+                <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
+                  {savingsDeposits.map((dep) => (
+                    <div key={dep.id} className="flex items-center gap-3 px-4 py-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm text-gray-700 dark:text-gray-300 truncate">{dep.note || 'Savings deposit'}</span>
+                          <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex-shrink-0">
+                            +${(dep.amount / 100).toFixed(2)}
+                          </span>
+                        </div>
+                        <span className="text-xs text-gray-400">{format(parseISO(dep.date), 'd MMM yyyy')}</span>
+                      </div>
+                      <button onClick={() => handleDeleteDeposit(dep.id)} className="text-gray-300 dark:text-gray-600 hover:text-red-500 transition-colors flex-shrink-0">
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Add deposit form */}
+              {showDepositForm && (
+                <div className="px-4 pb-4 pt-3 border-t border-gray-100 dark:border-gray-800">
+                  <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 mb-3">Add Deposit</p>
+                  <div className="flex gap-2 mb-2">
+                    <div className="relative flex-1">
+                      <span className="absolute left-3 top-2.5 text-sm text-gray-400">$</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={depositAmount}
+                        onChange={(e) => setDepositAmount(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-7 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50"
+                        autoFocus
+                      />
+                    </div>
+                    <input
+                      type="date"
+                      value={depositDate}
+                      onChange={(e) => setDepositDate(e.target.value)}
+                      className="rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50"
+                    />
+                  </div>
+                  <input
+                    value={depositNote}
+                    onChange={(e) => setDepositNote(e.target.value)}
+                    placeholder="Note (e.g. Monthly savings)"
+                    className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500/50 mb-3"
+                    onKeyDown={(e) => e.key === 'Enter' && handleAddDeposit()}
+                  />
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      onClick={handleAddDeposit}
+                      disabled={!depositAmount || parseFloat(depositAmount) <= 0}
+                      className="flex-1 gap-1"
+                    >
+                      <Check size={13} />Add
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setShowDepositForm(false)} className="gap-1">
+                      <X size={13} />Cancel
                     </Button>
                   </div>
                 </div>
