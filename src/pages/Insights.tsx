@@ -320,13 +320,16 @@ export function Insights() {
 
   const fiveYearProjection = monthlyProjection !== null ? monthlyProjection * 60 : null
 
-  // Current savings balance = opening balance + all-time (income − expenses − inv deductions) − all-time drawdowns
+  // Current savings balance = opening balance + sum of completed past months' net savings
+  // Only completed months (before current month) are counted — current month is still open
   const currentSavingsBalance = useMemo(() => {
-    const allTimeIncome = transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
-    const allTimeExpenses = transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
-    const allTimeInvDeductions = transactions.filter((t) => t.type === 'investment' && t.is_needs === true).reduce((s, t) => s + t.amount, 0)
-    const allTimeDrawdowns = transactions.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
-    return savingsOpeningBalance + (allTimeIncome - allTimeExpenses - allTimeInvDeductions) - allTimeDrawdowns
+    const thisMonthKey = format(startOfMonth(new Date()), 'yyyy-MM')
+    const completedTxs = transactions.filter((t) => t.transaction_date.slice(0, 7) < thisMonthKey)
+    const income = completedTxs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
+    const expenses = completedTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+    const invDeductions = completedTxs.filter((t) => t.type === 'investment' && t.is_needs === true).reduce((s, t) => s + t.amount, 0)
+    const drawdowns = completedTxs.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
+    return savingsOpeningBalance + (income - expenses - invDeductions) - drawdowns
   }, [transactions, savingsOpeningBalance])
 
   // Projection data — adapts to 1yr (monthly) / 3yr / 5yr / 10yr (yearly)
@@ -821,9 +824,11 @@ export function Insights() {
                 <TrendingUp size={24} className="text-emerald-500" />
               </div>
             </div>
-            {savingsOpeningBalance > 0 && (
-              <p className="text-xs text-gray-400 mt-2">Includes opening balance of {privacyMode ? '••••' : `$${(savingsOpeningBalance / 100).toFixed(2)}`}</p>
-            )}
+            <p className="text-xs text-gray-400 mt-2">
+              {savingsOpeningBalance > 0
+                ? `Opening ${privacyMode ? '••••' : `$${(savingsOpeningBalance / 100).toFixed(2)}`} + completed months' savings`
+                : 'Based on completed months only · current month excluded'}
+            </p>
           </Card>
 
           {/* Year selector */}
