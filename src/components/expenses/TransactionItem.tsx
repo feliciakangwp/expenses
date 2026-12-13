@@ -11,7 +11,7 @@ interface TransactionItemProps {
 
 export function TransactionItem({ transaction: t, onClick }: TransactionItemProps) {
   const isIncome = t.type === 'income'
-  const isInvestment = t.type === 'investment' || t.type === 'savings'
+  const isInvestment = t.type === 'investment'
   const cat = t.category
   if (!cat) return null
 
