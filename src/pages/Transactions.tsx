@@ -50,10 +50,14 @@ function EditTransactionForm({
     ? recurringExpenses.find((r) => r.id === t.recurring_expense_id) ?? null
     : null
 
+  const SAVINGS_SENTINEL = '__savings__'
+
   const [date, setDate] = useState(t.transaction_date.slice(0, 10))
   const [description, setDescription] = useState(t.description ?? '')
   const [merchant, setMerchant] = useState(t.merchant ?? '')
-  const [paymentMethodId, setPaymentMethodId] = useState<string | null>(t.payment_method_id)
+  const [paymentMethodId, setPaymentMethodId] = useState<string>(
+    t.type === 'savings' ? '__savings__' : (t.payment_method_id ?? '')
+  )
   const [categoryId, setCategoryId] = useState<string>(t.category_id)
   const [showCatPicker, setShowCatPicker] = useState(false)
   const [isRecurring, setIsRecurring] = useState(t.is_recurring)
@@ -67,16 +71,18 @@ function EditTransactionForm({
 
   const handleSave = async () => {
     setSaving(true)
+    const isSavings = paymentMethodId === SAVINGS_SENTINEL
     try {
       await onSave({
         transaction_date: date + 'T' + t.transaction_date.slice(11),
         description: description.trim() || null,
         merchant: merchant.trim() || null,
-        payment_method_id: paymentMethodId,
+        payment_method_id: isSavings ? null : (paymentMethodId || null),
         category_id: categoryId,
         is_recurring: isRecurring,
         recurringFrequency: recurringFreq,
         recurringEndDate: recurringEndDate || null,
+        ...(isSavings ? { type: 'savings' as const } : {}),
       })
     } catch {
       // Error is handled and toasted inside onSave (handleEditTx)
@@ -174,11 +180,12 @@ function EditTransactionForm({
       <div>
         <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Payment Method</label>
         <select
-          value={paymentMethodId ?? ''}
-          onChange={(e) => setPaymentMethodId(e.target.value || null)}
+          value={paymentMethodId}
+          onChange={(e) => setPaymentMethodId(e.target.value)}
           className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2.5 text-sm text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
         >
           <option value="">None</option>
+          <option value={SAVINGS_SENTINEL}>Savings</option>
           {paymentMethods.map((pm) => (
             <option key={pm.id} value={pm.id}>{pm.name}</option>
           ))}
