@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { User } from '@supabase/supabase-js'
-import type { Transaction, Category, PaymentMethod, UserPreferences, Budget, Investment, RecurringExpense, ForeignCurrency, SavingsDeposit } from '@/types'
+import type { Transaction, Category, PaymentMethod, UserPreferences, Budget, Investment, RecurringExpense, ForeignCurrency } from '@/types'
 import { DEMO_CATEGORIES, DEMO_TRANSACTIONS, DEMO_PAYMENT_METHODS, DEMO_BUDGETS, enrichDemoTransactions } from '@/data/demo'
 import { isSupabaseConfigured } from '@/lib/supabase'
 
@@ -22,7 +22,6 @@ interface AppState {
   foreignCurrencies: ForeignCurrency[]
   preferences: UserPreferences | null
   savingsOpeningBalance: number
-  savingsDeposits: SavingsDeposit[]
 
   // UI
   privacyMode: boolean
@@ -61,7 +60,6 @@ interface AppState {
   updateForeignCurrency: (fc: ForeignCurrency) => void
   removeForeignCurrency: (id: string) => void
   setSavingsOpeningBalance: (amount: number) => void
-  setSavingsDeposits: (deposits: SavingsDeposit[]) => void
   setPreferences: (p: UserPreferences) => void
   setPrivacyMode: (val: boolean) => void
   setTheme: (t: 'light' | 'dark' | 'system') => void
@@ -85,7 +83,6 @@ export const useAppStore = create<AppState>()(
       foreignCurrencies: [],
       preferences: null,
       savingsOpeningBalance: 0,
-      savingsDeposits: [],
       privacyMode: false,
       theme: 'system',
       accentColor: 'purple',
@@ -125,7 +122,6 @@ export const useAppStore = create<AppState>()(
       updateForeignCurrency: (fc) => set((s) => ({ foreignCurrencies: s.foreignCurrencies.map((x) => (x.id === fc.id ? fc : x)) })),
       removeForeignCurrency: (id) => set((s) => ({ foreignCurrencies: s.foreignCurrencies.filter((x) => x.id !== id) })),
       setSavingsOpeningBalance: (savingsOpeningBalance) => set({ savingsOpeningBalance }),
-      setSavingsDeposits: (savingsDeposits) => set({ savingsDeposits }),
       setBudgetForMonth: (year, month, amount) =>
         set((s) => {
           const existing = s.budgets.find(
@@ -227,7 +223,6 @@ export const useAppStore = create<AppState>()(
         paymentMethods: s.isDemoMode ? s.paymentMethods : [],
         foreignCurrencies: s.foreignCurrencies,
         savingsOpeningBalance: s.savingsOpeningBalance,
-        savingsDeposits: s.savingsDeposits,
       }),
     }
   )

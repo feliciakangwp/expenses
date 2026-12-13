@@ -314,7 +314,6 @@ export function Home() {
   const {
     transactions, categories, paymentMethods, preferences,
     privacyMode, setPrivacyMode, isDemoMode, foreignCurrencies,
-    savingsOpeningBalance, savingsDeposits,
   } = useAppStore()
   const { saveTransaction, removeTransaction, saveRecurring } = useData()
   const stats = useStats()
@@ -368,13 +367,6 @@ export function Home() {
 
   const { start: monthStart, end: monthEnd } = getMonthRange()
 
-  const savingsBalance = useMemo(() => {
-    const totalDrawdowns = transactions.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
-    const totalDeposits = savingsDeposits.reduce((s, d) => s + d.amount, 0)
-    return savingsOpeningBalance + totalDeposits - totalDrawdowns
-  }, [transactions, savingsOpeningBalance, savingsDeposits])
-
-  const hasSavings = savingsOpeningBalance > 0 || savingsDeposits.length > 0
   const topCategories = useMemo(() => {
     const expenses = transactions.filter((t) => {
       if (t.type !== 'expense') return false
@@ -616,23 +608,6 @@ export function Home() {
                   style={{ width: `${Math.min(100, budgetPct ?? 0)}%` }}
                 />
               </div>
-            </Card>
-          )}
-
-          {/* Savings Balance */}
-          {hasSavings && (
-            <Card className="mx-4 p-4 md:mx-0">
-              <div className="flex items-center justify-between mb-1">
-                <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Savings Balance</h2>
-                <span className={`text-lg font-bold ${savingsBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
-                  {privacyMode ? '••••' : `$${(savingsBalance / 100).toFixed(2)}`}
-                </span>
-              </div>
-              <p className="text-xs text-gray-400">
-                {savingsBalance >= 0
-                  ? 'Available in savings'
-                  : 'Savings overdrawn — top up in Settings'}
-              </p>
             </Card>
           )}
 

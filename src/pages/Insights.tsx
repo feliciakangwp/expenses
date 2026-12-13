@@ -36,7 +36,7 @@ const toMonthly = (amount: number, freq: string): number => {
 }
 
 export function Insights() {
-  const { transactions, categories, recurringExpenses, privacyMode } = useAppStore()
+  const { transactions, categories, recurringExpenses, privacyMode, savingsOpeningBalance } = useAppStore()
   const now = new Date()
   const [activeTab, setActiveTab] = useState<'expenses' | 'savings'>(() => {
     try { return (localStorage.getItem('insights-tab') as 'expenses' | 'savings') || 'expenses' } catch { return 'expenses' }
@@ -319,6 +319,15 @@ export function Insights() {
   }, [savingsDataForYear])
 
   const fiveYearProjection = monthlyProjection !== null ? monthlyProjection * 60 : null
+
+  // Current savings balance = opening balance + all-time (income − expenses − inv deductions) − all-time drawdowns
+  const currentSavingsBalance = useMemo(() => {
+    const allTimeIncome = transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
+    const allTimeExpenses = transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+    const allTimeInvDeductions = transactions.filter((t) => t.type === 'investment' && t.is_needs === true).reduce((s, t) => s + t.amount, 0)
+    const allTimeDrawdowns = transactions.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
+    return savingsOpeningBalance + (allTimeIncome - allTimeExpenses - allTimeInvDeductions) - allTimeDrawdowns
+  }, [transactions, savingsOpeningBalance])
 
   // Projection data — adapts to 1yr (monthly) / 3yr / 5yr / 10yr (yearly)
   const projectionData = useMemo(() => {
@@ -795,6 +804,27 @@ export function Insights() {
       {/* ── SAVINGS TAB ──────────────────────────────────────────────────── */}
       {activeTab === 'savings' && (
         <div className="px-5 flex flex-col gap-4 pb-8">
+
+          {/* Savings Balance Card */}
+          <Card className="p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5">Current savings balance</p>
+                <div className={cn('text-2xl font-bold', currentSavingsBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500')}>
+                  {privacyMode ? '••••' : `$${(currentSavingsBalance / 100).toFixed(2)}`}
+                </div>
+                {currentSavingsBalance < 0 && (
+                  <p className="text-xs text-red-400 mt-0.5">Savings overdrawn</p>
+                )}
+              </div>
+              <div className="h-14 w-14 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center">
+                <TrendingUp size={24} className="text-emerald-500" />
+              </div>
+            </div>
+            {savingsOpeningBalance > 0 && (
+              <p className="text-xs text-gray-400 mt-2">Includes opening balance of {privacyMode ? '••••' : `$${(savingsOpeningBalance / 100).toFixed(2)}`}</p>
+            )}
+          </Card>
 
           {/* Year selector */}
           <div className="flex items-center justify-between">
