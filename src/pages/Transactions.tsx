@@ -1242,7 +1242,7 @@ export function Transactions() {
   // ── Expenses ──
   const filteredExpenses = useMemo(() => {
     return transactions.filter((t) => {
-      if (t.type !== 'expense') return false
+      if (t.type !== 'expense' && t.type !== 'savings') return false
       const dateStr = t.transaction_date.split('T')[0]
       if (dateStr < periodStart || dateStr > periodEnd) return false
       if (search) {

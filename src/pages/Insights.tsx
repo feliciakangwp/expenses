@@ -328,7 +328,7 @@ export function Insights() {
     const income = completedTxs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
     const expenses = completedTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
     const invDeductions = completedTxs.filter((t) => t.type === 'investment' && t.is_needs === true).reduce((s, t) => s + t.amount, 0)
-    const drawdowns = completedTxs.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
+    const drawdowns = transactions.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
     return savingsOpeningBalance + (income - expenses - invDeductions) - drawdowns
   }, [transactions, savingsOpeningBalance])
 
