@@ -30,7 +30,7 @@ const FREQ_LABELS: Record<string, string> = { weekly: 'Weekly', biweekly: 'Bi-we
 
 function RecurringWidget() {
   const { recurringExpenses, categories, transactions, foreignCurrencies } = useAppStore()
-  const { saveTransaction, editRecurring, deleteRecurring, saveRecurring } = useData()
+  const { saveTransaction, editRecurring, deleteRecurring, saveRecurring, editTransaction } = useData()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [editRec, setEditRec] = useState<RecurringExpense | null>(null)
@@ -112,6 +112,17 @@ function RecurringWidget() {
     })
     toast(`${editRec.name} updated`, { type: 'success' })
     setEditRec(null)
+  }
+
+  const handleDismissUnlinked = (tx: typeof transactions[0]) => {
+    editTransaction(tx.id, { is_recurring: false, recurring_expense_id: null })
+    toast(`${tx.description || 'Recurring'} removed from list`, {
+      type: 'info',
+      action: {
+        label: 'Undo',
+        onClick: () => editTransaction(tx.id, { is_recurring: true }),
+      },
+    })
   }
 
   const handleDelete = (rec: RecurringExpense) => {
@@ -201,6 +212,13 @@ function RecurringWidget() {
                         <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate block">{tx.description || cat?.name}</span>
                         <p className="text-xs text-gray-500 dark:text-gray-400">${(tx.amount / 100).toFixed(2)} · Recurring</p>
                       </div>
+                      <button
+                        onClick={() => handleDismissUnlinked(tx)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500 transition-colors p-1.5 flex-shrink-0"
+                        title="Remove from list"
+                      >
+                        <Trash2 size={13} />
+                      </button>
                     </div>
                   )
                 })}
