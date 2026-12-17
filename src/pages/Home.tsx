@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react'
+import { Eye, EyeOff, ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
 import { useStats } from '@/hooks/useStats'
@@ -30,7 +30,7 @@ const FREQ_LABELS: Record<string, string> = { weekly: 'Weekly', biweekly: 'Bi-we
 
 function RecurringWidget() {
   const { recurringExpenses, categories, transactions, foreignCurrencies } = useAppStore()
-  const { saveTransaction, editRecurring, deleteRecurring } = useData()
+  const { saveTransaction, editRecurring, deleteRecurring, saveRecurring } = useData()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [editRec, setEditRec] = useState<RecurringExpense | null>(null)
@@ -117,7 +117,13 @@ function RecurringWidget() {
   const handleDelete = (rec: RecurringExpense) => {
     deleteRecurring(rec.id)
     setEditRec(null)
-    toast(`${rec.name} removed`, { type: 'info' })
+    toast(`${rec.name} removed`, {
+      type: 'info',
+      action: {
+        label: 'Undo',
+        onClick: () => saveRecurring(rec),
+      },
+    })
   }
 
   return (
@@ -170,6 +176,13 @@ function RecurringWidget() {
                         className="rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs font-medium px-2.5 py-1.5"
                       >
                         Skip
+                      </button>
+                      <button
+                        onClick={() => handleDelete(rec)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500 transition-colors p-1.5"
+                        title="Delete recurring schedule"
+                      >
+                        <Trash2 size={13} />
                       </button>
                     </div>
                   </div>
