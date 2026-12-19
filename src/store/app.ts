@@ -43,6 +43,7 @@ interface AppState {
   setPaymentMethods: (p: PaymentMethod[]) => void
   addPaymentMethod: (pm: PaymentMethod) => void
   removePaymentMethod: (id: string) => void
+  updatePaymentMethod: (pm: PaymentMethod) => void
   setBudgets: (b: Budget[]) => void
   setBudgetForMonth: (year: number, month: number, amount: number) => void
   setCategoryBudget: (year: number, month: number, categoryId: string, amount: number) => void
@@ -108,6 +109,8 @@ export const useAppStore = create<AppState>()(
       addPaymentMethod: (pm) => set((s) => ({ paymentMethods: [...s.paymentMethods, pm] })),
       removePaymentMethod: (id) =>
         set((s) => ({ paymentMethods: s.paymentMethods.filter((p) => p.id !== id) })),
+      updatePaymentMethod: (pm) =>
+        set((s) => ({ paymentMethods: s.paymentMethods.map((p) => p.id === pm.id ? pm : p) })),
       setBudgets: (budgets) => set({ budgets }),
       setInvestments: (investments) => set({ investments }),
       addInvestment: (inv) => set((s) => ({ investments: [...s.investments, inv] })),

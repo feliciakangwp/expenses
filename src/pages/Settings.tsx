@@ -47,7 +47,7 @@ export function Settings() {
     savingsOpeningBalance,
   } = useAppStore()
   const { signOut } = useAuth()
-  const { savePaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory, saveForeignCurrencies, saveOpeningBalance } = useData()
+  const { savePaymentMethod, editPaymentMethod, deletePaymentMethod, savePreferences, saveCategory, editCategory, deleteCategory, saveForeignCurrencies, saveOpeningBalance } = useData()
 
   // Savings state
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
@@ -63,6 +63,17 @@ export function Settings() {
   const [signingOut, setSigningOut] = useState(false)
   const [showAddCard, setShowAddCard] = useState(false)
   const [newCardName, setNewCardName] = useState('')
+  const [editingCardId, setEditingCardId] = useState<string | null>(null)
+  const [editingCardName, setEditingCardName] = useState('')
+
+  const handleRenameCard = async (id: string) => {
+    const name = editingCardName.trim()
+    if (!name) return
+    const pm = paymentMethods.find((p) => p.id === id)
+    if (!pm) return
+    await editPaymentMethod({ ...pm, name, updated_at: nowSGT() })
+    setEditingCardId(null)
+  }
 
   // Foreign currencies state
   const [showFXForm, setShowFXForm] = useState(false)
@@ -345,14 +356,40 @@ export function Settings() {
                 <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
                   {paymentMethods.filter(p => !p.is_archived).map((pm) => (
                     <div key={pm.id} className="flex items-center gap-3 px-4 py-3">
-                      <CreditCard size={16} className="text-gray-400" />
-                      <span className="flex-1 text-sm text-gray-800 dark:text-gray-200">{pm.name}</span>
-                      <button
-                        onClick={() => deletePaymentMethod(pm.id)}
-                        className="text-gray-300 dark:text-gray-600 hover:text-red-500 transition-colors"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      <CreditCard size={16} className="text-gray-400 flex-shrink-0" />
+                      {editingCardId === pm.id ? (
+                        <>
+                          <input
+                            value={editingCardName}
+                            onChange={(e) => setEditingCardName(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleRenameCard(pm.id); if (e.key === 'Escape') setEditingCardId(null) }}
+                            className="flex-1 rounded-lg bg-gray-50 dark:bg-gray-800 px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary-500/50"
+                            autoFocus
+                          />
+                          <button onClick={() => handleRenameCard(pm.id)} className="text-emerald-500 hover:text-emerald-600 transition-colors">
+                            <Check size={15} />
+                          </button>
+                          <button onClick={() => setEditingCardId(null)} className="text-gray-300 dark:text-gray-600 hover:text-gray-500 transition-colors">
+                            <X size={15} />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="flex-1 text-sm text-gray-800 dark:text-gray-200">{pm.name}</span>
+                          <button
+                            onClick={() => { setEditingCardId(pm.id); setEditingCardName(pm.name) }}
+                            className="text-gray-300 dark:text-gray-600 hover:text-primary-500 transition-colors"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            onClick={() => deletePaymentMethod(pm.id)}
+                            className="text-gray-300 dark:text-gray-600 hover:text-red-500 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>

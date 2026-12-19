@@ -15,7 +15,7 @@ export function useData() {
     setSavingsOpeningBalance,
     addTransaction, updateTransaction, deleteTransaction,
     addCategory, updateCategory, removeCategory,
-    addPaymentMethod, removePaymentMethod,
+    addPaymentMethod, removePaymentMethod, updatePaymentMethod,
     addInvestment, updateInvestment, removeInvestment,
     addRecurringExpense, updateRecurringExpense, removeRecurringExpense,
     setTheme, setAccentColor,
@@ -264,6 +264,16 @@ export function useData() {
     [isDemoMode, removePaymentMethod]
   )
 
+  const editPaymentMethod = useCallback(
+    async (pm: PaymentMethod): Promise<void> => {
+      updatePaymentMethod(pm)
+      if (isDemoMode || !isSupabaseConfigured) return
+      const { error } = await supabase.from('payment_methods').update({ name: pm.name, updated_at: pm.updated_at }).eq('id', pm.id)
+      if (error) throw error
+    },
+    [isDemoMode, updatePaymentMethod]
+  )
+
   // Budget
   const saveBudget = useCallback(
     async (year: number, month: number, amount: number): Promise<void> => {
@@ -453,7 +463,7 @@ export function useData() {
     fetchAll,
     saveTransaction, editTransaction, removeTransaction, restoreTransaction,
     saveCategory, editCategory, deleteCategory,
-    savePaymentMethod, deletePaymentMethod,
+    savePaymentMethod, editPaymentMethod, deletePaymentMethod,
     saveBudget, saveCategoryBudget, deleteCategoryBudget,
     saveInvestment, editInvestment, deleteInvestment,
     saveRecurring, editRecurring, deleteRecurring,
