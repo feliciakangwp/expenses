@@ -13,18 +13,20 @@ export function TransactionItem({ transaction: t, onClick }: TransactionItemProp
   const isIncome = t.type === 'income'
   const isInvestment = t.type === 'investment'
   const cat = t.category
-  if (!cat) return null
+  const catIcon = cat?.icon ?? 'circle-ellipsis'
+  const catColor = cat?.color ?? '#9ca3af'
+  const catName = cat?.name ?? 'Uncategorized'
 
   return (
     <button
       onClick={onClick}
       className="flex w-full items-center gap-3 px-5 py-3 hover:bg-gray-50 dark:hover:bg-gray-800/50 active:bg-gray-100 dark:active:bg-gray-800 transition-colors text-left"
     >
-      <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />
+      <CategoryIcon icon={catIcon} color={catColor} size="sm" />
 
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-gray-900 dark:text-gray-50 truncate">
-          {t.description || t.merchant || cat.name}
+          {t.description || t.merchant || catName}
         </p>
         <div className="flex items-center gap-1.5 mt-0.5">
           <span className="text-xs text-gray-400 dark:text-gray-500">{formatTime(t.transaction_date)}</span>
