@@ -268,7 +268,8 @@ export function useData() {
     async (pm: PaymentMethod): Promise<void> => {
       updatePaymentMethod(pm)
       if (isDemoMode || !isSupabaseConfigured) return
-      const { error } = await supabase.from('payment_methods').update({ name: pm.name, updated_at: pm.updated_at }).eq('id', pm.id)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase.from('payment_methods') as any).update({ name: pm.name, updated_at: pm.updated_at }).eq('id', pm.id)
       if (error) throw error
     },
     [isDemoMode, updatePaymentMethod]
