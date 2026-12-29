@@ -29,21 +29,35 @@ export function formatAmount(cents: number, privacyMode = false): string {
   return (cents / 100).toFixed(2)
 }
 
+/** Parse a stored datetime string as SGT, regardless of whether it has an offset suffix. */
+function parseSGT(dateStr: string): Date {
+  // If the string already carries timezone info (+/-/Z), parseISO honours it.
+  // Bare strings (no suffix) are ambiguous – date-fns treats them as UTC, which
+  // shifts them 8 hours and causes the wrong calendar date to be shown.
+  // We detect bare strings and append +08:00 so they're read as SGT wall-clock time.
+  const hasTz = /[Zz]|[+-]\d{2}:\d{2}$/.test(dateStr)
+  return parseISO(hasTz ? dateStr : dateStr + '+08:00')
+}
+
 export function formatDate(dateStr: string): string {
-  const sgdDate = formatInTimeZone(parseISO(dateStr), TIMEZONE, 'yyyy-MM-dd')
+  // Use split to get the stored date portion — always the SGT date regardless of offset.
+  const sgdDate = dateStr.split('T')[0]
   const todayDate = formatInTimeZone(new Date(), TIMEZONE, 'yyyy-MM-dd')
   const yesterdayDate = formatInTimeZone(new Date(Date.now() - 86400000), TIMEZONE, 'yyyy-MM-dd')
   if (sgdDate === todayDate) return 'Today'
   if (sgdDate === yesterdayDate) return 'Yesterday'
-  return formatInTimeZone(parseISO(dateStr), TIMEZONE, 'd MMM yyyy')
+  const [y, m, d] = sgdDate.split('-').map(Number)
+  return format(new Date(y, m - 1, d), 'd MMM yyyy')
 }
 
 export function formatDateShort(dateStr: string): string {
-  return formatInTimeZone(parseISO(dateStr), TIMEZONE, 'd MMM')
+  const sgdDate = dateStr.split('T')[0]
+  const [y, m, d] = sgdDate.split('-').map(Number)
+  return format(new Date(y, m - 1, d), 'd MMM')
 }
 
 export function formatTime(dateStr: string): string {
-  return formatInTimeZone(parseISO(dateStr), TIMEZONE, 'h:mm a')
+  return formatInTimeZone(parseSGT(dateStr), TIMEZONE, 'h:mm a')
 }
 
 export function nowSGT(): string {
