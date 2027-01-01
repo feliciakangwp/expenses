@@ -74,13 +74,15 @@ export function Insights() {
 
   const catSpending = useCategorySpending(start, end)
 
+  const today = todaySGT()
   const expenses = useMemo(() => {
     return transactions.filter((t) => {
       if (t.type !== 'expense') return false
       const date = t.transaction_date.split('T')[0]
+      if (date > today) return false  // exclude future-dated / upcoming recurring
       return date >= start && date <= end
     })
-  }, [transactions, start, end])
+  }, [transactions, start, end, today])
 
   // Personal spending uses split_amount when set (user's actual portion)
   const totalSpend = expenses.reduce((s, t) => s + (t.split_amount != null ? t.split_amount : t.amount), 0)

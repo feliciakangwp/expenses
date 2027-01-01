@@ -195,6 +195,42 @@ export function QuickExpenseEntry({
             <span className="hidden md:inline">Type amount · Press <kbd className="rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] font-mono">↵</kbd> to save</span>
           </p>
         )}
+
+        {/* Split expense — inline below amount */}
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => { setIsSplit(!isSplit); if (isSplit) setMyAmount('0') }}
+            className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400"
+          >
+            <div className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${isSplit ? 'bg-primary-600 border-primary-600' : 'border-gray-300 dark:border-gray-600'}`}>
+              {isSplit && <Check size={10} className="text-white" />}
+            </div>
+            <Users size={13} className="text-gray-400" />
+            Split expense
+          </button>
+          {isSplit && (
+            <div className="mt-2">
+              <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">My share</label>
+              <div className="flex items-center rounded-xl bg-gray-50 dark:bg-gray-800 focus-within:ring-2 focus-within:ring-primary-500/50">
+                <span className="pl-3 text-lg font-semibold text-gray-400 flex-shrink-0 select-none">{currencySymbol}</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={myAmount === '0' ? '' : myAmount}
+                  onChange={(e) => setMyAmount(e.target.value || '0')}
+                  placeholder="0.00"
+                  className="flex-1 min-w-0 bg-transparent pl-1 pr-3 py-2.5 text-xl font-bold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none"
+                />
+              </div>
+              {mySGDCents > 0 && cents > 0 && (
+                <p className="mt-1 text-xs text-primary-600 dark:text-primary-400">
+                  You pay {currencySymbol}{(mySGDCents / 100).toFixed(2)} · others pay {currencySymbol}{((cents - mySGDCents) / 100).toFixed(2)}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Payment Method — always visible */}
@@ -279,42 +315,6 @@ export function QuickExpenseEntry({
                     onChange={(e) => setTransactionDate(e.target.value)}
                     className="w-full rounded-xl bg-gray-50 dark:bg-gray-800 pl-9 pr-3 py-2.5 text-sm text-gray-900 dark:text-gray-50 outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
-                </div>
-
-                {/* Split expense */}
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => { setIsSplit(!isSplit); if (isSplit) setMyAmount('0') }}
-                    className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >
-                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${isSplit ? 'bg-primary-600 border-primary-600' : 'border-gray-300 dark:border-gray-600'}`}>
-                      {isSplit && <Check size={10} className="text-white" />}
-                    </div>
-                    <Users size={14} className="text-gray-400" />
-                    Split expense
-                  </button>
-                  {isSplit && (
-                    <div className="mt-2">
-                      <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">My amount (my share)</label>
-                      <div className="flex items-center rounded-xl bg-gray-50 dark:bg-gray-800 focus-within:ring-2 focus-within:ring-primary-500/50">
-                        <span className="pl-3 text-lg font-semibold text-gray-400 flex-shrink-0 select-none">{currencySymbol}</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={myAmount === '0' ? '' : myAmount}
-                          onChange={(e) => setMyAmount(e.target.value || '0')}
-                          placeholder="0.00"
-                          className="flex-1 min-w-0 bg-transparent pl-1 pr-3 py-2.5 text-base font-semibold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none"
-                        />
-                      </div>
-                      {mySGDCents > 0 && cents > 0 && (
-                        <p className="mt-1 text-xs text-primary-600 dark:text-primary-400">
-                          You pay {currencySymbol}{(mySGDCents / 100).toFixed(2)} · others pay {currencySymbol}{((cents - mySGDCents) / 100).toFixed(2)}
-                        </p>
-                      )}
-                    </div>
-                  )}
                 </div>
 
                 {/* Recurring */}
