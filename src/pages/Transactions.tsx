@@ -645,7 +645,6 @@ function InvestmentsTab() {
   const [addOpen, setAddOpen] = useState(false)
   const [editInv, setEditInv] = useState<Investment | null>(null)
   const [sort, setSort] = useState<InvSort>('newest')
-  const [closedExpanded, setClosedExpanded] = useState(false)
   const [walletTxExpanded, setWalletTxExpanded] = useState(false)
   const [pnlYear, setPnlYear] = useState(() => new Date().getFullYear())
   const [pnlExpanded, setPnlExpanded] = useState(false)
@@ -993,19 +992,17 @@ function InvestmentsTab() {
         const inWallet = walletBalance / 100
         const inStocks = totalOpen
         const total = inWallet + inStocks
-        const pnl = totalClosedPnl
         return (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {[
-              { label: 'Total (Stocks + Wallet)', value: total, red: total < 0 },
+              { label: 'Total', value: total, red: total < 0 },
               { label: 'In Stocks', value: inStocks, red: false },
               { label: 'In Wallet', value: inWallet, red: inWallet < 0 },
-              { label: 'Closed P&L', value: pnl, red: pnl < 0, green: pnl > 0 },
-            ].map(({ label, value, red, green }) => (
+            ].map(({ label, value, red }) => (
               <Card key={label} className="p-3">
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label}</p>
-                <p className={`text-sm font-bold ${red ? 'text-red-500' : green ? 'text-emerald-600' : 'text-gray-900 dark:text-gray-50'}`}>
-                  {value < 0 ? '-' : value > 0 && green ? '+' : ''}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <p className={`text-sm font-bold ${red ? 'text-red-500' : 'text-gray-900 dark:text-gray-50'}`}>
+                  {value < 0 ? '-' : ''}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </Card>
             ))}
@@ -1158,65 +1155,6 @@ function InvestmentsTab() {
         </div>
       )}
 
-      {/* Closed Positions */}
-      {closed.length > 0 && (
-        <div>
-          <button
-            onClick={() => setClosedExpanded(!closedExpanded)}
-            className="flex items-center justify-between w-full py-2"
-          >
-            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              Closed Positions ({closed.length})
-            </span>
-            {closedExpanded ? <ChevronUp size={14} className="text-gray-400" /> : <ChevronDown size={14} className="text-gray-400" />}
-          </button>
-          {closedExpanded && (
-            <div className="rounded-2xl bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
-              <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
-                {closed.map((inv) => {
-                  const isOpt = (inv.investment_type ?? 'stock') === 'options'
-                  const pnl = positionPnl(inv)
-                  const subtext = isOpt
-                    ? inv.is_expired
-                      ? `Premium $${fmtPx(inv.buy_price)} × ${inv.quantity} → Expired worthless`
-                      : `Premium $${fmtPx(inv.buy_price)} → Buyback $${fmtPx(inv.sell_price!)} × ${inv.quantity}`
-                    : `Buy $${fmtPx(inv.buy_price)} → Sell $${fmtPx(inv.sell_price!)} × ${inv.quantity}`
-                  return (
-                    <button
-                      key={inv.id}
-                      onClick={() => setEditInv(inv)}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center flex-shrink-0">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
-                          {inv.ticker.slice(0, 2)}
-                        </span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-gray-900 dark:text-gray-50 font-mono">{inv.ticker}</span>
-                          {isOpt && inv.option_type && (
-                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${inv.option_type === 'call' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400'}`}>
-                              {inv.option_type.toUpperCase()}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{subtext}</p>
-                      </div>
-                      <div className="text-right flex-shrink-0">
-                        <p className={`font-semibold ${pnl >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                          {pnl >= 0 ? '+' : ''}${Math.abs(pnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </p>
-                        <p className="text-xs text-gray-400">P&L</p>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
 
       <AddInvestmentSheet open={addOpen} onClose={() => setAddOpen(false)} onSave={handleAddSave} />
       {editInv && (
