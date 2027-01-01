@@ -29,8 +29,11 @@ export function useStats(): DashboardStats {
     const { start: weekStart, end: weekEnd } = getWeekRange()
     const { start: monthStart, end: monthEnd } = getMonthRange()
 
+    // Don't let the week reach into a previous month (e.g. Mon Dec 29 when it's Jan)
+    const effectiveWeekStart = weekStart < monthStart ? monthStart : weekStart
+
     const today = sumAmount(filterExpenses(transactions, todayStart, todayEnd))
-    const week = sumAmount(filterExpenses(transactions, weekStart, weekEnd))
+    const week = sumAmount(filterExpenses(transactions, effectiveWeekStart, weekEnd))
     const month = sumAmount(filterExpenses(transactions, monthStart, monthEnd))
 
     const now = new Date()
