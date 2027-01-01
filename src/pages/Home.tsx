@@ -428,6 +428,7 @@ export function Home() {
         categoryId: data.category.id,
         subcategoryId: data.subcategoryId,
         amount: data.amount,
+        splitAmount: data.splitAmount,
         originalAmount: data.originalAmount,
         originalCurrency: data.originalCurrency,
         exchangeRate: data.exchangeRate,

@@ -14,10 +14,15 @@ function filterExpenses(transactions: ReturnType<typeof useAppStore.getState>['t
   })
 }
 
+// Uses split_amount (user's portion) when set, otherwise full amount
+function effectiveAmount(t: ReturnType<typeof useAppStore.getState>['transactions'][0]): number {
+  return t.split_amount != null ? t.split_amount : t.amount
+}
+
 function sumAmount(transactions: ReturnType<typeof useAppStore.getState>['transactions']): number {
   return transactions.reduce((sum, t) => {
-    if (t.type === 'refund') return sum - t.amount
-    return sum + t.amount
+    if (t.type === 'refund') return sum - effectiveAmount(t)
+    return sum + effectiveAmount(t)
   }, 0)
 }
 
@@ -66,7 +71,7 @@ export function useCategorySpending(start: string, end: string): CategorySpendin
     for (const t of expenses) {
       const existing = catMap.get(t.category_id) ?? { amount: 0, count: 0 }
       catMap.set(t.category_id, {
-        amount: existing.amount + (t.type === 'refund' ? -t.amount : t.amount),
+        amount: existing.amount + (t.type === 'refund' ? -effectiveAmount(t) : effectiveAmount(t)),
         count: existing.count + 1,
       })
     }

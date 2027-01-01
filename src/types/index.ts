@@ -88,6 +88,7 @@ export interface Transaction {
   is_recurring: boolean
   recurring_expense_id: string | null
   notes: string | null
+  split_amount?: number | null
   transaction_date: string
   created_at: string
   updated_at: string

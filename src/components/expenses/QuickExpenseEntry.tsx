@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronDown, ChevronUp, Check, CreditCard, Calendar, MessageSquare, Plus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Check, CreditCard, Calendar, MessageSquare, Users } from 'lucide-react'
 import type { Category, ForeignCurrency, PaymentMethod, Subcategory } from '@/types'
 
 import { CategoryPicker } from './CategoryPicker'
@@ -19,6 +19,7 @@ interface QuickExpenseEntryProps {
     category: Category
     subcategoryId: string | null
     amount: number
+    splitAmount: number | null
     originalAmount: number | null
     originalCurrency: string | null
     exchangeRate: number | null
@@ -54,6 +55,8 @@ export function QuickExpenseEntry({
   const [recurringEndDate, setRecurringEndDate] = useState<string>('')
   const [showMore, setShowMore] = useState(true)
   const [fromSavings, setFromSavings] = useState(false)
+  const [isSplit, setIsSplit] = useState(false)
+  const [myAmount, setMyAmount] = useState('0')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
@@ -65,7 +68,10 @@ export function QuickExpenseEntry({
   const sgdCents = selectedFX ? Math.round(inputCents / selectedFX.rate) : inputCents
   const cents = sgdCents
 
-  const canSave = selectedCategory !== null && cents > 0
+  const myAmountCents = parseCentsFromString(myAmount)
+  const mySGDCents = selectedFX ? Math.round(myAmountCents / selectedFX.rate) : myAmountCents
+
+  const canSave = selectedCategory !== null && cents > 0 && (!isSplit || mySGDCents > 0)
   const currencySymbol = selectedFX ? selectedFX.symbol : '$'
 
   const handleSave = async () => {
@@ -76,6 +82,7 @@ export function QuickExpenseEntry({
         category: selectedCategory,
         subcategoryId,
         amount: cents,
+        splitAmount: isSplit ? mySGDCents : null,
         originalAmount: selectedFX ? inputCents : null,
         originalCurrency: selectedFX ? selectedFX.code : null,
         exchangeRate: selectedFX ? selectedFX.rate : null,
@@ -98,6 +105,8 @@ export function QuickExpenseEntry({
         setIsRecurring(false)
         setRecurringEndDate('')
         setFromSavings(false)
+        setIsSplit(false)
+        setMyAmount('0')
         setShowMore(true)
       }, 1200)
     } finally {
@@ -272,6 +281,42 @@ export function QuickExpenseEntry({
                   />
                 </div>
 
+                {/* Split expense */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => { setIsSplit(!isSplit); if (isSplit) setMyAmount('0') }}
+                    className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+                  >
+                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${isSplit ? 'bg-primary-600 border-primary-600' : 'border-gray-300 dark:border-gray-600'}`}>
+                      {isSplit && <Check size={10} className="text-white" />}
+                    </div>
+                    <Users size={14} className="text-gray-400" />
+                    Split expense
+                  </button>
+                  {isSplit && (
+                    <div className="mt-2">
+                      <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">My amount (my share)</label>
+                      <div className="flex items-center rounded-xl bg-gray-50 dark:bg-gray-800 focus-within:ring-2 focus-within:ring-primary-500/50">
+                        <span className="pl-3 text-lg font-semibold text-gray-400 flex-shrink-0 select-none">{currencySymbol}</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={myAmount === '0' ? '' : myAmount}
+                          onChange={(e) => setMyAmount(e.target.value || '0')}
+                          placeholder="0.00"
+                          className="flex-1 min-w-0 bg-transparent pl-1 pr-3 py-2.5 text-base font-semibold text-gray-900 dark:text-gray-50 placeholder-gray-300 dark:placeholder-gray-700 outline-none"
+                        />
+                      </div>
+                      {mySGDCents > 0 && cents > 0 && (
+                        <p className="mt-1 text-xs text-primary-600 dark:text-primary-400">
+                          You pay {currencySymbol}{(mySGDCents / 100).toFixed(2)} · others pay {currencySymbol}{((cents - mySGDCents) / 100).toFixed(2)}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 {/* Recurring */}
                 <div>
                   <button
@@ -345,9 +390,13 @@ export function QuickExpenseEntry({
                 {canSave
                   ? selectedFX
                     ? `Save ${selectedFX.symbol}${amount === '0' ? '0.00' : amount} (=$${(sgdCents / 100).toFixed(2)})`
+                    : isSplit && mySGDCents > 0
+                    ? `Save — my share $${(mySGDCents / 100).toFixed(2)}`
                     : `Save $${amount === '0' ? '0.00' : amount}`
                   : selectedCategory
-                  ? 'Enter amount'
+                  ? isSplit && cents > 0
+                    ? 'Enter your share amount'
+                    : 'Enter amount'
                   : 'Select a category'}
               </motion.span>
             )}

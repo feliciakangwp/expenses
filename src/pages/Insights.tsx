@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useCallback } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { subMonths, startOfMonth, endOfMonth, format, parseISO, eachDayOfInterval } from 'date-fns'
 import { ChevronDown, ChevronUp, RefreshCw, TrendingUp, TrendingDown } from 'lucide-react'
@@ -51,6 +51,7 @@ export function Insights() {
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [rangeMonths, setRangeMonths] = useState<RangeMonths>(1)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  const [expandedPmId, setExpandedPmId] = useState<string | null>(null)
   const [recurringListExpanded, setRecurringListExpanded] = useState(false)
   const [recSort, setRecSort] = useState<'amount' | 'category' | 'date'>('amount')
 
@@ -81,7 +82,8 @@ export function Insights() {
     })
   }, [transactions, start, end])
 
-  const totalSpend = expenses.reduce((s, t) => s + t.amount, 0)
+  // Personal spending uses split_amount when set (user's actual portion)
+  const totalSpend = expenses.reduce((s, t) => s + (t.split_amount != null ? t.split_amount : t.amount), 0)
 
   const incomeForPeriod = useMemo(() => {
     return transactions
@@ -165,22 +167,59 @@ export function Insights() {
   }, [expenses, selectedCategoryId])
 
   const pmSpending = useMemo(() => {
-    const map = new Map<string, { name: string; amount: number }>()
+    const map = new Map<string, {
+      id: string
+      name: string
+      fullAmount: number  // total charged to card
+      myAmount: number    // user's personal portion (split_amount when set, else full)
+      cats: Map<string, { catId: string; catName: string; catColor: string; catIcon: string; fullAmount: number; myAmount: number; count: number }>
+    }>()
     for (const t of expenses) {
       const key = t.payment_method_id ?? '__cash__'
       const name = t.payment_method?.name ?? 'Cash / Other'
-      const cur = map.get(key)
-      if (cur) cur.amount += t.amount
-      else map.set(key, { name, amount: t.amount })
+      const full = t.amount
+      const my = t.split_amount != null ? t.split_amount : t.amount
+      const existing = map.get(key)
+      if (!existing) {
+        map.set(key, { id: key, name, fullAmount: full, myAmount: my, cats: new Map() })
+      } else {
+        existing.fullAmount += full
+        existing.myAmount += my
+      }
+      const pm = map.get(key)!
+      const catKey = t.category_id
+      const catExisting = pm.cats.get(catKey)
+      if (!catExisting) {
+        pm.cats.set(catKey, {
+          catId: catKey,
+          catName: t.category?.name ?? 'Uncategorized',
+          catColor: t.category?.color ?? '#9ca3af',
+          catIcon: t.category?.icon ?? 'circle-ellipsis',
+          fullAmount: full,
+          myAmount: my,
+          count: 1,
+        })
+      } else {
+        catExisting.fullAmount += full
+        catExisting.myAmount += my
+        catExisting.count++
+      }
     }
+    const totalFull = Array.from(map.values()).reduce((s, pm) => s + pm.fullAmount, 0)
     return Array.from(map.values())
-      .sort((a, b) => b.amount - a.amount)
+      .sort((a, b) => b.fullAmount - a.fullAmount)
       .map((pm) => ({
+        id: pm.id,
         name: pm.name,
-        amount: pm.amount / 100,
-        pct: totalSpend > 0 ? (pm.amount / totalSpend) * 100 : 0,
+        fullAmount: pm.fullAmount / 100,
+        myAmount: pm.myAmount / 100,
+        hasSplit: pm.myAmount !== pm.fullAmount,
+        pct: totalFull > 0 ? (pm.fullAmount / totalFull) * 100 : 0,
+        cats: Array.from(pm.cats.values())
+          .sort((a, b) => b.fullAmount - a.fullAmount)
+          .map((c) => ({ ...c, fullAmount: c.fullAmount / 100, myAmount: c.myAmount / 100 })),
       }))
-  }, [expenses, totalSpend])
+  }, [expenses])
 
   const recurringData = useMemo(() => {
     const today = format(new Date(), 'yyyy-MM-dd')
@@ -551,33 +590,91 @@ export function Insights() {
             )}
 
             {pmSpending.length > 0 && (
-              <Card className="p-4">
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">Spending by Payment Method</h3>
-                <div className="flex flex-col items-center gap-4">
+              <Card className="overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800">
+                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Spending by Payment Method</h3>
+                  <p className="text-xs text-gray-400 mt-0.5">Tap a method to see category breakdown</p>
+                </div>
+
+                {/* Pie chart */}
+                <div className="flex flex-col items-center gap-3 pt-4 pb-2 px-4">
                   <ResponsiveContainer width={160} height={160}>
                     <PieChart>
                       <Pie
                         data={pmSpending} cx="50%" cy="50%" innerRadius={50} outerRadius={72}
-                        dataKey="amount" startAngle={90} endAngle={-270}
+                        dataKey="fullAmount" startAngle={90} endAngle={-270}
                         paddingAngle={pmSpending.length > 1 ? 2 : 0} strokeWidth={0}
                       >
                         {pmSpending.map((_, i) => <Cell key={i} fill={PM_COLORS[i % PM_COLORS.length]} />)}
                       </Pie>
                       <Tooltip
-                        formatter={(value) => [privacyMode ? '••••' : `$${Number(value).toFixed(2)}`, 'Spent']}
+                        formatter={(value) => [privacyMode ? '••••' : `$${Number(value).toFixed(2)}`, 'Charged']}
                         contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 20px rgba(0,0,0,0.1)', fontSize: '12px' }}
                       />
                     </PieChart>
                   </ResponsiveContainer>
-                  <div className="w-full grid grid-cols-2 gap-x-4 gap-y-2">
+                  <div className="w-full grid grid-cols-2 gap-x-4 gap-y-1.5">
                     {pmSpending.map((pm, i) => (
-                      <div key={pm.name} className="flex items-center gap-2 min-w-0">
+                      <div key={pm.id} className="flex items-center gap-2 min-w-0">
                         <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: PM_COLORS[i % PM_COLORS.length] }} />
                         <span className="text-xs text-gray-600 dark:text-gray-400 truncate">{pm.name}</span>
                         <span className="text-xs font-medium text-gray-700 dark:text-gray-300 flex-shrink-0 ml-auto">{pm.pct.toFixed(0)}%</span>
                       </div>
                     ))}
                   </div>
+                </div>
+
+                {/* Expandable rows */}
+                <div className="divide-y divide-gray-50 dark:divide-gray-800/50 mt-2 border-t border-gray-100 dark:border-gray-800">
+                  {pmSpending.map((pm, i) => {
+                    const isOpen = expandedPmId === pm.id
+                    return (
+                      <div key={pm.id}>
+                        <button
+                          onClick={() => setExpandedPmId(isOpen ? null : pm.id)}
+                          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors text-left"
+                        >
+                          <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 mt-0.5" style={{ backgroundColor: PM_COLORS[i % PM_COLORS.length] }} />
+                          <div className="flex-1 min-w-0">
+                            <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{pm.name}</span>
+                            {pm.hasSplit && (
+                              <p className="text-xs text-primary-500 dark:text-primary-400 mt-0.5">
+                                My share: {privacyMode ? '••••' : `$${pm.myAmount.toFixed(2)}`}
+                              </p>
+                            )}
+                          </div>
+                          <div className="text-right flex-shrink-0 mr-2">
+                            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{privacyMode ? '••••' : `$${pm.fullAmount.toFixed(2)}`}</p>
+                            <p className="text-xs text-gray-400">{pm.pct.toFixed(0)}%</p>
+                          </div>
+                          {isOpen ? <ChevronUp size={14} className="text-gray-400 flex-shrink-0" /> : <ChevronDown size={14} className="text-gray-300 dark:text-gray-600 flex-shrink-0" />}
+                        </button>
+                        {isOpen && (
+                          <div className="bg-gray-50/60 dark:bg-gray-800/20 divide-y divide-gray-100 dark:divide-gray-800/40">
+                            {pm.cats.map((c) => (
+                              <div key={c.catId} className="flex items-center gap-3 pl-10 pr-4 py-2.5">
+                                <div className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: c.catColor + '20' }}>
+                                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: c.catColor }} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <span className="text-sm text-gray-700 dark:text-gray-300 truncate">{c.catName}</span>
+                                  {c.myAmount !== c.fullAmount && (
+                                    <p className="text-xs text-primary-500 dark:text-primary-400 mt-0.5">
+                                      My share: {privacyMode ? '••••' : `$${c.myAmount.toFixed(2)}`}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="text-right flex-shrink-0">
+                                  <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{privacyMode ? '••••' : `$${c.fullAmount.toFixed(2)}`}</p>
+                                  <p className="text-xs text-gray-400">{c.count} txn{c.count !== 1 ? 's' : ''}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               </Card>
             )}

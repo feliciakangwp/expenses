@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, Users } from 'lucide-react'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
 import { AmountDisplay } from '@/components/ui/AmountDisplay'
 import type { Transaction } from '@/types'
@@ -42,18 +42,30 @@ export function TransactionItem({ transaction: t, onClick }: TransactionItemProp
               <span className="text-xs text-gray-400 dark:text-gray-500">{t.payment_method.name}</span>
             </>
           )}
+          {t.split_amount != null && (
+            <>
+              <span className="text-gray-200 dark:text-gray-700">·</span>
+              <Users size={10} className="text-primary-400 dark:text-primary-500" />
+              <span className="text-xs text-primary-500 dark:text-primary-400">Split</span>
+            </>
+          )}
         </div>
       </div>
 
       <div className="text-right flex-shrink-0">
         <AmountDisplay
-          cents={t.amount}
+          cents={t.split_amount != null ? t.split_amount : t.amount}
           currency={t.currency}
           size="md"
           color={isIncome || isInvestment ? 'green' : 'default'}
           showSign={isIncome || isInvestment}
         />
-        {t.original_currency && t.original_amount && (
+        {t.split_amount != null && (
+          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">
+            card ${(t.amount / 100).toFixed(2)}
+          </p>
+        )}
+        {t.original_currency && t.original_amount && t.split_amount == null && (
           <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">
             {t.original_currency} {(t.original_amount / 100).toFixed(2)}
           </p>

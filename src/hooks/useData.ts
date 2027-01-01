@@ -84,6 +84,7 @@ export function useData() {
       merchant?: string
       transactionDate: string
       notes: string
+      splitAmount?: number | null
       isNeeds: boolean | null
       isFixed?: boolean | null
       type?: Transaction['type']
@@ -109,6 +110,7 @@ export function useData() {
         is_recurring: data.isRecurring ?? false,
         recurring_expense_id: data.recurringExpenseId ?? null,
         notes: data.notes || null,
+        split_amount: data.splitAmount ?? null,
         transaction_date: data.transactionDate,
         created_at: nowSGT(),
         updated_at: nowSGT(),
@@ -145,6 +147,7 @@ export function useData() {
         is_recurring: newTx.is_recurring,
         recurring_expense_id: newTx.recurring_expense_id,
         notes: newTx.notes,
+        split_amount: newTx.split_amount,
         transaction_date: newTx.transaction_date,
         created_at: newTx.created_at,
         updated_at: newTx.updated_at,
