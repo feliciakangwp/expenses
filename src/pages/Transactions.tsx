@@ -647,6 +647,8 @@ function InvestmentsTab() {
   const [sort, setSort] = useState<InvSort>('newest')
   const [closedExpanded, setClosedExpanded] = useState(false)
   const [walletTxExpanded, setWalletTxExpanded] = useState(false)
+  const [pnlYear, setPnlYear] = useState(() => new Date().getFullYear())
+  const [pnlExpanded, setPnlExpanded] = useState(false)
 
   // ── Investment Wallet ──
   const [walletOpen, setWalletOpen] = useState(false)
@@ -741,6 +743,39 @@ function InvestmentsTab() {
     else if (sort === 'cost') copy.sort((a, b) => b.buy_price * b.quantity - a.buy_price * a.quantity)
     return copy
   }, [open, sort])
+
+  // ── Year P&L ──
+  // Derive close date for each closed position from the wallet :close entry; fall back to updated_at
+  const closeDateById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const e of walletEntries) {
+      const m = e.notes?.match(/^inv:([^:]+):close$/)
+      if (m) map.set(m[1], e.transaction_date.slice(0, 10))
+    }
+    return map
+  }, [walletEntries])
+
+  const closedWithMeta = useMemo(() =>
+    closed.map((inv) => {
+      const closeDate = closeDateById.get(inv.id) ?? inv.updated_at.slice(0, 10)
+      return { inv, closeDate, closeYear: parseInt(closeDate.slice(0, 4)), pnl: positionPnl(inv) }
+    }),
+    [closed, closeDateById]
+  )
+
+  const pnlYears = useMemo(() => {
+    const years = new Set<number>([new Date().getFullYear()])
+    closedWithMeta.forEach(({ closeYear }) => years.add(closeYear))
+    return Array.from(years).sort((a, b) => b - a)
+  }, [closedWithMeta])
+
+  const yearPositions = useMemo(() =>
+    closedWithMeta.filter(({ closeYear }) => closeYear === pnlYear)
+      .sort((a, b) => b.closeDate.localeCompare(a.closeDate)),
+    [closedWithMeta, pnlYear]
+  )
+
+  const yearTotalPnl = yearPositions.reduce((s, { pnl }) => s + pnl, 0)
 
   const handleAddSave = async (data: Omit<Investment, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
     const inv: Investment = {
@@ -977,6 +1012,75 @@ function InvestmentsTab() {
           </div>
         )
       })()}
+
+      {/* Year P&L */}
+      <div className="rounded-2xl bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
+        <div className="px-4 py-3 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5">Realised P&L</p>
+            <p className={`text-xl font-bold ${yearTotalPnl < 0 ? 'text-red-500' : yearTotalPnl > 0 ? 'text-emerald-600' : 'text-gray-900 dark:text-gray-50'}`}>
+              {yearTotalPnl > 0 ? '+' : yearTotalPnl < 0 ? '-' : ''}${Math.abs(yearTotalPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setPnlYear((y) => { const prev = pnlYears.find((yr) => yr < y); if (prev !== undefined) setPnlExpanded(true); return prev ?? y })}
+              disabled={pnlYears[pnlYears.length - 1] >= pnlYear}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30 transition-colors"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 min-w-[44px] text-center">{pnlYear}</span>
+            <button
+              onClick={() => setPnlYear((y) => { const next = pnlYears.find((yr) => yr > y); if (next !== undefined) setPnlExpanded(true); return next ?? y })}
+              disabled={pnlYears[0] <= pnlYear}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30 transition-colors"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+        {yearPositions.length > 0 && (
+          <button
+            onClick={() => setPnlExpanded((v) => !v)}
+            className="w-full flex items-center justify-between px-4 py-2 border-t border-gray-100 dark:border-gray-800 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
+          >
+            <span>{yearPositions.length} closed position{yearPositions.length !== 1 ? 's' : ''}</span>
+            {pnlExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+        )}
+        {yearPositions.length === 0 && (
+          <p className="px-4 pb-3 text-xs text-gray-400 dark:text-gray-500 border-t border-gray-100 dark:border-gray-800 pt-2">
+            No closed positions in {pnlYear}
+          </p>
+        )}
+        {pnlExpanded && yearPositions.length > 0 && (
+          <div className="divide-y divide-gray-50 dark:divide-gray-800/50 border-t border-gray-100 dark:border-gray-800">
+            {yearPositions.map(({ inv, closeDate, pnl }) => {
+              const isOpt = (inv.investment_type ?? 'stock') === 'options'
+              const pnlColor = pnl > 0 ? 'text-emerald-600' : pnl < 0 ? 'text-red-500' : 'text-gray-500'
+              return (
+                <div key={inv.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isOpt ? 'bg-indigo-50 dark:bg-indigo-900/20' : 'bg-emerald-50 dark:bg-emerald-900/20'}`}>
+                    <span className={`text-[10px] font-bold ${isOpt ? 'text-indigo-700 dark:text-indigo-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      {inv.ticker.slice(0, 2)}
+                    </span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{inv.ticker}</p>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">
+                      {inv.buy_date} → {closeDate}
+                    </p>
+                  </div>
+                  <p className={`text-sm font-semibold flex-shrink-0 ${pnlColor}`}>
+                    {pnl > 0 ? '+' : pnl < 0 ? '-' : ''}${Math.abs(pnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Add + Sort */}
       <div className="flex items-center justify-between">

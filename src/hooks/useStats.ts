@@ -1,12 +1,15 @@
 import { useMemo } from 'react'
 import { useAppStore } from '@/store/app'
 import type { CategorySpending, DashboardStats } from '@/types'
-import { getTodayRange, getWeekRange, getMonthRange } from '@/lib/utils'
+import { getTodayRange, getWeekRange, getMonthRange, todaySGT } from '@/lib/utils'
 
 function filterExpenses(transactions: ReturnType<typeof useAppStore.getState>['transactions'], start: string, end: string) {
+  const today = todaySGT()
   return transactions.filter((t) => {
     if (t.type !== 'expense' && t.type !== 'refund') return false
     const date = t.transaction_date.split('T')[0]
+    // Exclude future-dated transactions — they haven't occurred yet
+    if (date > today) return false
     return date >= start && date <= end
   })
 }
