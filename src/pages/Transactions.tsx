@@ -1021,7 +1021,7 @@ function InvestmentsTab() {
           </div>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setPnlYear((y) => { const prev = pnlYears.find((yr) => yr < y); if (prev !== undefined) setPnlExpanded(true); return prev ?? y })}
+              onClick={() => { setPnlExpanded(false); setPnlYear((y) => pnlYears.find((yr) => yr < y) ?? y) }}
               disabled={pnlYears[pnlYears.length - 1] >= pnlYear}
               className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30 transition-colors"
             >
@@ -1029,7 +1029,7 @@ function InvestmentsTab() {
             </button>
             <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 min-w-[44px] text-center">{pnlYear}</span>
             <button
-              onClick={() => setPnlYear((y) => { const next = pnlYears.find((yr) => yr > y); if (next !== undefined) setPnlExpanded(true); return next ?? y })}
+              onClick={() => { setPnlExpanded(false); setPnlYear((y) => pnlYears.find((yr) => yr > y) ?? y) }}
               disabled={pnlYears[0] <= pnlYear}
               className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-30 transition-colors"
             >
