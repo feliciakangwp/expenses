@@ -688,38 +688,6 @@ export function Home() {
             </Card>
           )}
 
-          {/* Top Categories */}
-          {topCategories.length > 0 && (
-            <Card className="mx-4 p-4 md:mx-0">
-              <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-                Top categories this month
-              </h2>
-              <div className="flex flex-col gap-2">
-                {topCategories.map(({ category: cat, amount }) => {
-                  const monthTotal = stats.month
-                  const pct = monthTotal > 0 ? (amount / monthTotal) * 100 : 0
-                  return (
-                    <div key={cat!.id} className="flex items-center gap-3">
-                      <CategoryIcon icon={cat!.icon} color={cat!.color} size="sm" />
-                      <div className="flex-1">
-                        <div className="flex justify-between mb-1">
-                          <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{cat!.name}</span>
-                          <AmountDisplay cents={amount} size="md" />
-                        </div>
-                        <div className="h-1 w-full rounded-full bg-gray-100 dark:bg-gray-800">
-                          <div
-                            className="h-1 rounded-full"
-                            style={{ width: `${pct}%`, backgroundColor: cat!.color }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </Card>
-          )}
-
           {/* Recurring Expenses */}
           <RecurringWidget />
 
