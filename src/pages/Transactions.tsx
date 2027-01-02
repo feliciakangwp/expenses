@@ -1286,6 +1286,7 @@ export function Transactions() {
     return transactions.filter((t) => {
       if (t.type !== 'expense' && t.type !== 'savings') return false
       const dateStr = t.transaction_date.split('T')[0]
+      if (dateStr > today) return false  // hide future-dated entries until date arrives
       if (dateStr < periodStart || dateStr > periodEnd) return false
       if (search) {
         const q = search.toLowerCase()
@@ -1547,9 +1548,8 @@ export function Transactions() {
               {expenseDateKeys.map((date) => {
                 const dayTxs = expenseGrouped.get(date) ?? []
                 const dayTotal = dayTxs.reduce((s, t) => s + t.amount, 0)
-                const isFutureGroup = date > today
                 return (
-                  <div key={date} className={isFutureGroup ? 'opacity-50' : undefined}>
+                  <div key={date}>
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
                         {formatDate(date + 'T00:00:00')}
