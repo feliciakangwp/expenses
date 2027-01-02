@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { Eye, EyeOff, ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, ChevronDown, ChevronUp, Trash2, Bell } from 'lucide-react'
 import { useAppStore } from '@/store/app'
 import { useData } from '@/hooks/useData'
 import { useStats } from '@/hooks/useStats'
@@ -11,9 +11,9 @@ import { Card } from '@/components/ui/Card'
 import { Sheet } from '@/components/ui/Sheet'
 import { useToast } from '@/components/ui/Toast'
 import type { Transaction, Subcategory, RecurringExpense, Frequency } from '@/types'
-import { getMonthRange, generateId, nowSGT, toSGTDatetime } from '@/lib/utils'
+import { getMonthRange, generateId, nowSGT, toSGTDatetime, todaySGT } from '@/lib/utils'
 import { DEFAULT_SUBCATEGORIES } from '@/data/categories'
-import { format, parseISO, addWeeks, addMonths, addYears } from 'date-fns'
+import { format, parseISO, addWeeks, addMonths, addYears, addDays } from 'date-fns'
 
 function advanceDate(date: string, freq: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual'): string {
   const d = parseISO(date)
@@ -418,6 +418,20 @@ export function Home() {
       .filter((x) => x.category)
   }, [transactions, categories, monthStart, monthEnd])
 
+  const upcomingReminders = useMemo(() => {
+    const { recurringExpenses } = useAppStore.getState()
+    const today = todaySGT()
+    const in2Days = format(addDays(parseISO(today), 2), 'yyyy-MM-dd')
+    return recurringExpenses
+      .filter((r) => r.is_active && r.next_payment_date >= today && r.next_payment_date <= in2Days)
+      .sort((a, b) => a.next_payment_date.localeCompare(b.next_payment_date))
+      .map((r) => {
+        const daysUntil = Math.round((parseISO(r.next_payment_date).getTime() - parseISO(today).getTime()) / 86400000)
+        const label = daysUntil === 0 ? 'Today' : daysUntil === 1 ? 'Tomorrow' : 'In 2 days'
+        return { ...r, daysUntil, label }
+      })
+  }, [transactions])  // re-derive when data changes
+
   const handleSave = async (data: Parameters<typeof QuickExpenseEntry>[0]['onSave'] extends (d: infer D) => any ? D : never) => {
     try {
       const txType = data.fromSavings ? 'savings' : 'expense'
@@ -622,6 +636,37 @@ export function Home() {
             </Card>
           </div>
         </div>
+
+        {/* Upcoming payment reminders (next 2 days) */}
+        {upcomingReminders.length > 0 && (
+          <div className="mx-4 mt-3 md:mx-0 md:col-span-2">
+            <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3">
+              <div className="flex items-center gap-1.5 mb-2">
+                <Bell size={12} className="text-gray-400" />
+                <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Upcoming payments</span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {upcomingReminders.map((r) => {
+                  const cat = categories.find((c) => c.id === r.category_id)
+                  return (
+                    <div key={r.id} className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <span className="text-sm text-gray-400 dark:text-gray-500 truncate">{r.name}</span>
+                        {cat && (
+                          <span className="text-xs text-gray-300 dark:text-gray-600 ml-1.5">· {cat.name}</span>
+                        )}
+                      </div>
+                      <span className="text-xs text-gray-400 dark:text-gray-500 flex-shrink-0">{r.label}</span>
+                      <span className="text-sm font-medium text-gray-400 dark:text-gray-500 flex-shrink-0">
+                        ${(r.amount / 100).toFixed(2)}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Right: Top Categories + Recent */}
         <div className="mt-5 md:mt-0 flex flex-col gap-4 pb-24 md:pb-10">
